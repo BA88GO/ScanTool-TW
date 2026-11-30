@@ -38,3 +38,11 @@ npm run build
 ## 開源授權聲明
 
 本專案基於 [CNCKitchen/ScanRuler](https://github.com/CNCKitchen/ScanRuler) 改製，依循 **GNU AGPL-3.0-only** 授權條款公開原始碼。詳細授權內容請參閱專案根目錄之 [LICENSE](LICENSE) 檔案。
+
+---
+
+## 贊助與支持
+
+本工具永久免費開源。若在逆向建模或掃描前處理上幫你省下了時間，歡迎隨喜請老爸喝杯咖啡，支持持續開發更多製造業實用小工具。
+
+- 贊助支持連結：https://portaly.cc/GOBABA/support

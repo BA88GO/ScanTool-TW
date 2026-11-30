@@ -10,5 +10,5 @@ export const UPSTREAM_GITHUB_URL = 'https://github.com/CNCKitchen/ScanRuler'
 /** 支持上游原作者連結（預留常數，可依需求調整） */
 export const UPSTREAM_SUPPORT_URL = 'https://ko-fi.com/cnckitchen'
 
-/** 支持本繁體中文版維護連結（預留常數，請替換為你的贊助頁面網址） */
-export const MAINTAINER_SUPPORT_URL = 'https://example.com/support-scantool-tw'
+/** 支持本繁體中文版維護連結 */
+export const MAINTAINER_SUPPORT_URL = 'https://portaly.cc/GOBABA/support'

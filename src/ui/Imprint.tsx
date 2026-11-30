@@ -67,21 +67,27 @@ export function ImprintModal() {
         </p>
 
         <h3>贊助與支持</h3>
-        <p className="dim">
-          本工具完全免費且開源。若本工具對您的工作流程有所幫助，歡迎透過以下管道支持開發維護：
+        <p>
+          本工具永久免費開源。若在逆向建模或掃描前處理上幫你省下了時間，歡迎隨喜請老爸喝杯咖啡，支持持續開發更多製造業實用小工具。
         </p>
-        <ul>
-          <li>
-            <a href={UPSTREAM_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
-              支持上游作者（CNC Kitchen）
-            </a>
-          </li>
-          <li>
-            <a href={MAINTAINER_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
-              支持本繁中版維護（ScanTool-TW）
-            </a>
-          </li>
-        </ul>
+        <div className="imprint-support-actions">
+          <a
+            className="imprint-support-btn"
+            href={MAINTAINER_SUPPORT_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.5 5.5h8.5v4.25a3.25 3.25 0 0 1-3.25 3.25h-2A3.25 3.25 0 0 1 2.5 9.75V5.5Z" />
+              <path d="M11 6.5h1.5a1.75 1.75 0 0 1 0 3.5H11" />
+              <path d="M4.5 2.5v1.2M7 2.5v1.2M9.5 2.5v1.2" />
+            </svg>
+            <span>贊助開發</span>
+          </a>
+          <a href={UPSTREAM_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
+            支持上游作者（CNC Kitchen）
+          </a>
+        </div>
 
         {notices.length > 0 && (
           <>

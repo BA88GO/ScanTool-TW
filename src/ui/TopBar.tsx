@@ -22,7 +22,7 @@ import { PROJECT_ACCEPT, PROJECT_EXTENSION, projectStem } from '../core/project/
 import { holdsProject, isProjectFile } from '../app/useProject'
 import { APP_VERSION } from '../version'
 import type { RecoveryStatus } from '../app/useRecovery'
-import { REPO_GITHUB_URL } from './brandLinks'
+import { MAINTAINER_SUPPORT_URL, REPO_GITHUB_URL } from './brandLinks'
 
 const GITHUB_URL = REPO_GITHUB_URL
 
@@ -410,6 +410,22 @@ export function TopBar({
         <Icon name="settings" size={15} />
         <span className="btxt">Settings</span>
       </button>
+      <a
+        className="support-btn"
+        href={MAINTAINER_SUPPORT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-test="support-link"
+        title="隨喜請老爸喝杯咖啡，支持持續開發更多製造業實用小工具"
+        aria-label="贊助開發"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2.5 5.5h8.5v4.25a3.25 3.25 0 0 1-3.25 3.25h-2A3.25 3.25 0 0 1 2.5 9.75V5.5Z" />
+          <path d="M11 6.5h1.5a1.75 1.75 0 0 1 0 3.5H11" />
+          <path d="M4.5 2.5v1.2M7 2.5v1.2M9.5 2.5v1.2" />
+        </svg>
+        <span className="btxt">贊助開發</span>
+      </a>
       <a
         className="iconbtn"
         href={GITHUB_URL}
