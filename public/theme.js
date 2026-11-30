@@ -3,6 +3,8 @@
 // store keeps it under, so a dark chassis never flashes light on load.
 try {
   var t = localStorage.getItem('scanruler.uitheme')
-  if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+  if (t !== 'light' && (t !== 'system' || matchMedia('(prefers-color-scheme: dark)').matches))
     document.documentElement.dataset.theme = 'dark'
-} catch (e) {}
+} catch (e) {
+  document.documentElement.dataset.theme = 'dark'
+}

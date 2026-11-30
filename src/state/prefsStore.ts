@@ -89,10 +89,10 @@ const write = (key: string, value: string): void => {
   }
 }
 
-/** 預設採明調工業風（Light）；若使用者曾手動切換則保留其偏好（含 system）。 */
+/** 預設採深色模式（Dark）；若使用者曾手動切換則保留其偏好（含 system）。 */
 const storedUiTheme = (): UiTheme => {
   const v = read(UI_THEME_KEY)
-  return v === 'dark' || v === 'light' || v === 'system' ? v : 'light'
+  return v === 'dark' || v === 'light' || v === 'system' ? v : 'dark'
 }
 
 /** The operating system's preference, watched so that "System" follows it
