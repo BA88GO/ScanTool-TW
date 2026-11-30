@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 品牌與外部連結常數集中管理，方便日後替換倉庫與贊助網址。
 
-/** 本繁體中文改版之 GitHub 倉庫網址（請替換為你的實際倉庫網址） */
-export const REPO_GITHUB_URL = 'https://github.com/YOUR_USERNAME/ScanTool-TW'
+/** 本繁體中文改版之 GitHub 倉庫網址 */
+export const REPO_GITHUB_URL = 'https://github.com/BA88GO/ScanTool-TW'
 
 /** 上游原版開源專案網址（CNCKitchen/ScanRuler） */
 export const UPSTREAM_GITHUB_URL = 'https://github.com/CNCKitchen/ScanRuler'
