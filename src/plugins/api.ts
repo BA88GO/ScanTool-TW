@@ -71,8 +71,8 @@ export interface WorkspaceTab {
   /** The tab's tooltip under its label: what the workspace is for, in a sentence. */
   title: string
   icon: IconName
-  /** Where the tab stands among the plugins' tabs, which follow the app's
-   *  own; lower comes first. */
+  /** Where the tab stands relative to the app's own tabs: negative comes
+   *  before the core tabs, zero or positive follows them; lower comes first. */
   order: number
   /**
    * The workspace's guided hint, as a React hook: the step to ring once a

@@ -5,6 +5,7 @@ import './styles.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { registerCoreCommands } from './commands/core'
 import { installPlugins } from './plugins/registry'
 
 // Escape while a dropdown's list is open closes the list and nothing else.
@@ -29,8 +30,10 @@ window.addEventListener(
 )
 
 // Before anything renders: what the plugins register is part of the app
-// from its first frame.
+// from its first frame. Also register core commands so in-app wizards can
+// invoke align.*, section.*, etc. via runCommand without an MCP connection.
 installPlugins()
+registerCoreCommands()
 
 // The browser's own right-click menu (Back, Reload, Save as…) has nothing to
 // do in an app. It stays where it is of use: in a text field, for cut, copy

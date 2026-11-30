@@ -500,6 +500,7 @@ export class SceneManager {
    *  it and must not fight over handing it back — the navigator is told once,
    *  from whether anyone is holding it at all. */
   private dragClaims = new Set<'paint' | 'handle' | 'gizmo' | 'layer'>()
+  private layerDragLeftOnly = false
 
   onPick: ((hit: PickHit) => void) | null = null
   onHover: ((hit: PickHit | null) => void) | null = null
@@ -2549,12 +2550,17 @@ export class SceneManager {
 
   /** Take the plain left-drag away from the camera, or give it back, for one
    *  reason among several. The navigator only ever hears the total. */
-  private claimDrag(reason: 'paint' | 'handle' | 'gizmo' | 'layer', on: boolean): void {
+  private claimDrag(reason: 'paint' | 'handle' | 'gizmo' | 'layer', on: boolean, leftOnly = false): void {
     const had = this.dragClaims.size > 0
+    const hadLeftOnly = had && this.dragClaims.size === 1 && this.dragClaims.has('layer') && this.layerDragLeftOnly
     if (on) this.dragClaims.add(reason)
     else this.dragClaims.delete(reason)
+    if (reason === 'layer') this.layerDragLeftOnly = on && leftOnly
     const has = this.dragClaims.size > 0
-    if (had !== has) this.viewport.nav.setPaintMode(has)
+    const hasLeftOnly = has && this.dragClaims.size === 1 && this.dragClaims.has('layer') && this.layerDragLeftOnly
+    if (had !== has || hadLeftOnly !== hasLeftOnly) {
+      this.viewport.nav.setPaintMode(has, false, hasLeftOnly)
+    }
   }
 
   /** The measured elements and their dimensions, drawn or put away; whether
@@ -3592,7 +3598,7 @@ export class SceneManager {
       setCursor: (cursor) => {
         this.viewport.renderer.domElement.style.cursor = cursor
       },
-      claimDrag: (on) => this.claimDrag('layer', on),
+      claimDrag: (on, leftOnly) => this.claimDrag('layer', on, Boolean(leftOnly)),
       theme: () => this.theme,
       modelRadius: () => this.modelRadius,
       modelCenter: () => this.modelCenter(),

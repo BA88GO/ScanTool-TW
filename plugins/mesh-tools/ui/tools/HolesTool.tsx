@@ -19,34 +19,24 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
   const len = useLength()
   // A count for another size than the one in the field is on its way out.
   const s = survey && survey.maxSize === holeSize ? survey : null
-  const holes = (n: number) => `${count(n)} hole${n === 1 ? '' : 's'}`
+  const holes = (n: number) => `${count(n)} 個孔洞`
 
   return (
     <div className="group" data-test="holes-tool">
       <div className="sec-head">
-        Fill holes
-        <InfoDot title="Filling holes">
+        自動補洞
+        <InfoDot title="自動補洞">
           <p>
-            A scanner leaves holes where it could not see: the bottom of a blind bore, the inside of
-            a sharp corner, a shiny spot, the pin the part stood on. Every rim smaller across than
-            the size below is a hole, marked on the part in orange and ringed; larger rims — the
-            scan's own open border, a hole too big to guess across — are drawn faint and left open.
+            掃描時常因死角、盲孔底部或反光而產生破洞。最大跨距小於下方門檻的開放邊界會以橘色圓環標示為待補孔洞；較大的開放邊界則維持開啟。
           </p>
           <p>
-            Each hole is closed with the patch across it that bends least, given points as dense as
-            the scan around it, and smoothed: <b>Curved</b> carries the surface's curvature across
-            the hole, so a patch on a ball bulges with the ball; <b>Flat</b> lays the tightest patch
-            across the rim, flat wherever the rim is. The scan's own points stay where they are.
-          </p>
-          <p>
-            A filled patch is a guess at what the scanner did not see — the deviation and thickness
-            maps read it like any other surface. <b>Ctrl+Z</b> opens the holes again.
+            <b>曲面順接</b>會沿周圍曲率平滑過渡；<b>平面封口</b>則以最緊繃的平面直接封閉邊界。按 <b>Ctrl+Z</b> 可復原補洞。
           </p>
         </InfoDot>
       </div>
 
       <NumberField
-        label="Holes up to"
+        label="最大補洞跨距"
         testId="holes-size"
         value={holeSize}
         step={0.5}
@@ -54,12 +44,12 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
         kind="length"
         disabled={busy}
         onCommit={setHoleSize}
-        hint="A rim whose longest span is less than this is a hole to fill. It starts at a twentieth of the part's size."
+        hint="最大跨距小於此值的開放邊界將視為待補孔洞，預設為零件尺寸的二十分之一。"
       />
 
       <div className="field">
-        <span>Patch</span>
-        <div className="moderow" role="radiogroup" aria-label="Patch shape">
+        <span>補面模式</span>
+        <div className="moderow" role="radiogroup" aria-label="補面模式">
           {(['curved', 'flat'] as const).map((mode) => (
             <button
               key={mode}
@@ -71,43 +61,42 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
               onClick={() => setFillMode(mode)}
               title={
                 mode === 'curved'
-                  ? 'Carry the surface’s curvature across the hole'
-                  : 'The tightest patch across the rim — flat where the rim is'
+                  ? '沿周圍曲面曲率平滑過渡填補孔洞'
+                  : '以最緊繃的平面直接封閉邊界'
               }
             >
-              {mode === 'curved' ? 'Curved' : 'Flat'}
+              {mode === 'curved' ? '曲面順接' : '平面封口'}
             </button>
           ))}
         </div>
       </div>
 
-      {ready && !s && <SurveyWait looking="Looking for holes…" />}
+      {ready && !s && <SurveyWait looking="正在偵測孔洞..." />}
       {s && (
         <>
           <div className="kv" data-test="holes-rims">
-            <span className="name">Open rims in the scan</span>
+            <span className="name">掃描件開放邊界總數</span>
             <b>{count(s.rims)}</b>
           </div>
           <div className="kv" data-test="holes-count">
-            <span className="name">Holes, under {typedLen(s.maxSize, len.units)}</span>
+            <span className="name">小於 {typedLen(s.maxSize, len.units)} 的孔洞</span>
             <b>{count(s.holes)}</b>
           </div>
           {s.holes > 0 && (
             <p className="hint" data-test="holes-gap">
-              Marked on the part in orange, each in a ring — click a ring to fill just that hole.
-              The largest is{' '}
-              {len.fmt(s.largestHole!, 2)} across
-              {s.smallestOpen !== null ? `, the smallest rim left open ${len.fmt(s.smallestOpen, 2)}` : ''}.
+              已於模型上以橘色圓環標示 — 點擊單一圓環可僅填補該孔洞。最大待補孔洞為{' '}
+              {len.fmt(s.largestHole!, 2)}
+              {s.smallestOpen !== null ? `，保留開啟之最小邊界為 ${len.fmt(s.smallestOpen, 2)}` : ''}。
             </p>
           )}
           {s.rims === 0 && (
             <p className="hint" data-test="holes-closed">
-              The scan is closed — it has no open edge anywhere.
+              此掃描件已完全封閉，沒有任何開放邊界。
             </p>
           )}
           {s.rims > 0 && s.holes === 0 && (
             <p className="hint" data-test="holes-none">
-              No rim is smaller than that — the smallest is {len.fmt(s.smallestOpen!, 2)} across.
+              沒有小於此門檻的孔洞 — 目前最小開放邊界跨距為 {len.fmt(s.smallestOpen!, 2)}。
             </p>
           )}
         </>
@@ -123,12 +112,12 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
         {editing ? (
           <>
             <span className="spinner" />
-            Filling…
+            補洞中...
           </>
         ) : s && s.holes > 0 ? (
-          `Fill ${holes(s.holes)}`
+          `填補 ${holes(s.holes)}`
         ) : (
-          'Fill'
+          '填補孔洞'
         )}
       </button>
     </div>

@@ -7,6 +7,12 @@
 import { plugins } from '../plugins/registry'
 import { useStore } from '../state/store'
 import { APP_VERSION } from '../version'
+import {
+  MAINTAINER_SUPPORT_URL,
+  REPO_GITHUB_URL,
+  UPSTREAM_GITHUB_URL,
+  UPSTREAM_SUPPORT_URL,
+} from './brandLinks'
 import { useDismiss } from './useDismiss'
 
 export function ImprintModal() {
@@ -24,110 +30,80 @@ export function ImprintModal() {
     <div className="modalback" onClick={() => close(false)}>
       <div className="modal imprint" onClick={(e) => e.stopPropagation()}>
         <div className="modalhead">
-          <h2>Imprint &amp; Privacy Policy</h2>
-          <button className="x" onClick={() => close(false)} aria-label="Close">
+          <h2>關於 ScanTool-TW 與授權聲明</h2>
+          <button className="x" onClick={() => close(false)} aria-label="關閉">
             ×
           </button>
         </div>
         <p className="dim" data-test="imprint-version">
-          ScanRuler v{APP_VERSION} — quote the number when reporting a problem.
+          ScanTool-TW v{APP_VERSION}
         </p>
 
-        <h3>Imprint (Impressum)</h3>
+        <h3>開源授權與本機運算聲明</h3>
         <p>
-          CNC Kitchen
-          <br />
-          Stefan Hermann
-          <br />
-          Bahnhofstr. 2
-          <br />
-          88145 Hergatz
-          <br />
-          Germany
-        </p>
-        <p>
-          Email: <a href="mailto:contact@cnckitchen.com">contact@cnckitchen.com</a>
-          <br />
-          Phone: <a href="tel:+491752011824">+49 175 2011824</a>
-          <br />
-          <span className="dim">
-            The phone number is for legal/business inquiries only — not for support.
-          </span>
-        </p>
-        <p>
-          EU Online Dispute Resolution platform:{' '}
-          <a href="https://ec.europa.eu/consumers/odr" target="_blank" rel="noopener noreferrer">
-            ec.europa.eu/consumers/odr
+          本工具基於開源專案{' '}
+          <a href={UPSTREAM_GITHUB_URL} target="_blank" rel="noopener noreferrer">
+            CNCKitchen/ScanRuler
           </a>
+          （GNU AGPL-3.0-only）改製，所有幾何處理與量測運算皆於瀏覽器本機完成，檔案不會上傳至外部伺服器。
         </p>
+        <ul>
+          <li>
+            原版上游專案：{' '}
+            <a href={UPSTREAM_GITHUB_URL} target="_blank" rel="noopener noreferrer">
+              CNCKitchen/ScanRuler
+            </a>
+          </li>
+          <li>
+            本繁中改版原始碼：{' '}
+            <a href={REPO_GITHUB_URL} target="_blank" rel="noopener noreferrer">
+              ScanTool-TW（GitHub）
+            </a>
+          </li>
+        </ul>
+        <p className="dim">
+          原始專案版權聲明：Copyright (C) 2026 Stefan Hermann (CNC Kitchen)，完整授權條款請參閱專案根目錄之{' '}
+          <code>LICENSE</code> 檔案。
+        </p>
+
+        <h3>贊助與支持</h3>
+        <p className="dim">
+          本工具完全免費且開源。若本工具對您的工作流程有所幫助，歡迎透過以下管道支持開發維護：
+        </p>
+        <ul>
+          <li>
+            <a href={UPSTREAM_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
+              支持上游作者（CNC Kitchen）
+            </a>
+          </li>
+          <li>
+            <a href={MAINTAINER_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
+              支持本繁中版維護（ScanTool-TW）
+            </a>
+          </li>
+        </ul>
 
         {notices.length > 0 && (
           <>
-            <h3>Third-party software</h3>
+            <h3>第三方軟體授權</h3>
             {notices.map(({ id, Notices }) => (
               <Notices key={id} />
             ))}
           </>
         )}
 
-        <h3>Privacy Policy (Datenschutzerklärung)</h3>
-        <p>
-          Responsible party (Verantwortlicher gem. Art. 4 Abs. 7 DSGVO): Stefan Hermann,
-          Bahnhofstr. 2, 88145 Hergatz, Germany.
-        </p>
+        <h3>本機資料與隱私說明</h3>
         <ul>
           <li>
-            This website is hosted on Cloudflare (Cloudflare, Inc., 101 Townsend St, San
-            Francisco, CA 94107, USA). When you visit this site, Cloudflare may process your IP
-            address in server logs to deliver the site and protect it against attacks. Legal
-            basis: Art. 6(1)(f) DSGVO (legitimate interest in providing the website). See{' '}
-            <a
-              href="https://www.cloudflare.com/privacypolicy/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Cloudflare’s Privacy Policy
-            </a>
-            .
+            您的 3D 掃描模型、參考模型、擬合元素與所有量測結果均完全於本機瀏覽器內處理，不會上傳至任何伺服器。為防止分頁關閉或當機導致未儲存進度遺失，系統會於瀏覽器之 IndexedDB 保留本機復原複本；您可隨時於瀏覽器清除網站資料以移除這些複本。
           </li>
           <li>
-            Your scans, reference models, fitted elements and every measurement made from them
-            are processed entirely in your browser and are never uploaded. So that unsaved work
-            survives a closed or crashed tab, a recovery copy of it, the files included, is kept
-            on your device in your browser’s IndexedDB storage. Copies left by closed tabs are
-            offered back when you open ScanRuler again, and are deleted when you discard them,
-            after 14 days, once more than ten have built up, or when you clear this site’s data
-            in your browser.
-            The one exception is the optional agent connection: if you switch it on and accept its warning,
-            what the AI agent you connected reads is processed by that agent and, unless its model
-            runs on your computer, by the model’s provider, under that provider’s terms. ScanRuler
-            itself sends none of this anywhere and has no part in that processing.
+            若您手動啟用選用的 AI 代理連線功能並同意其提示，代理所讀取的資料將由該代理與對應模型供應商依其條款處理；ScanTool-TW 本身不會傳送任何資料。
           </li>
           <li>
-            Besides that recovery copy, this tool stores your settings on your device, in your
-            browser’s localStorage: preferences such as the navigation scheme, colours, units,
-            export and fit options, the guided hints and the Beta switch, and, if you use the
-            agent connection, its port and the token that pairs it with the agent server. No
-            personal data is stored.
+            介面設定（例如佈景主題、色彩模式、單位、操作方式與提示開關）僅儲存於本機瀏覽器的 localStorage，不包含任何個人資料。
           </li>
-          <li>
-            A link that opens a file (an address with <code>?open=</code> or <code>/s/</code>)
-            makes your browser fetch that file from where the link points: for{' '}
-            <code>/s/</code> this site’s own file store on Cloudflare, for <code>?open=</code> any
-            server the link names, which may belong to someone else and sees your IP address as
-            any website does.
-          </li>
-          <li>This website does not use cookies, analytics, or any tracking technologies.</li>
-          <li>
-            This site contains links to external websites (e.g., GitHub, CNCKitchen.STORE,
-            PayPal, Ko-fi). These sites have their own privacy policies, over which we have no
-            control.
-          </li>
-          <li>
-            Under the GDPR you have the right to access, rectification, erasure, restriction of
-            processing, data portability, and the right to lodge a complaint with a supervisory
-            authority.
-          </li>
+          <li>本工具不使用 Cookie、流量分析或任何追蹤技術。</li>
         </ul>
       </div>
     </div>

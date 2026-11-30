@@ -47,92 +47,92 @@ const TOOLS: { id: MeshTool; icon: ReactNode; label: string; title: string }[] =
   {
     id: 'reduce',
     icon: <Icon name="reduceMesh" />,
-    label: 'Reduce mesh',
-    title: 'A light copy of the scan to model over in CAD, held within a tolerance you set — a preview, the scan staying as it is, until you apply it',
+    label: '簡化網格',
+    title: '依公差建立輕量化掃描複本以利匯入 CAD 建模，確認套用前不影響原掃描件',
   },
   {
     id: 'islands',
     icon: <Icon name="islands" />,
-    label: 'Remove islands',
-    title: 'Find the specks floating off the scan — every piece joined to nothing else and smaller than a size you set — mark them on the part, and delete them once you say so',
+    label: '移除孤島',
+    title: '偵測並標記掃描件周圍獨立漂浮的小碎塊，確認後一併刪除',
   },
   {
     id: 'delete',
     icon: <Icon name="deleteSurface" />,
-    label: 'Delete marked',
-    title: 'Mark surface on the part by hand — a window, a brush or a lasso — and delete it from the scan: a fixture, a clamp, a patch of the table',
+    label: '刪除標記',
+    title: '以框選、筆刷或套索手動標記表面並刪除（如夾具、底座或桌面殘留）',
   },
   {
     id: 'flip',
     icon: <MeshIcon name="flipNormals" />,
-    label: 'Flip normals',
-    title: 'Turn the surface over so it faces the other way — the whole part, exported inside-out, or a patch you mark that faces in',
+    label: '反轉法線',
+    title: '翻轉整個零件或標記區域的三角面法線方向',
   },
   {
     id: 'cut',
     icon: <Icon name="cutPlane" />,
-    label: 'Cut',
-    title: 'Cut the scan with a plane and take one side off — the turntable it stood on, or half the part — closing it flat where the plane went through',
+    label: '平面切割',
+    title: '以平面切斷掃描件並移除一側（如切除轉盤底座或切半），切口可自動補平封口',
   },
   {
     id: 'mirror',
     icon: <Icon name="mirror" />,
-    label: 'Mirror',
-    title: 'Reflect the scan across a plane — the whole part, a left hand made of a right — or keep one side and mirror it onto the other to make the part symmetric',
+    label: '鏡像翻轉',
+    title: '沿平面鏡像整個零件（左右件互換），或保留單側鏡像合成對稱零件',
   },
   {
     id: 'stretch',
     icon: <MeshIcon name="stretch" />,
-    label: 'Stretch',
-    title: 'Make one band of the part longer or shorter along a direction, the rest kept as it is — a spacer lengthened without widening its ends, two holes moved apart without changing their size',
+    label: '局部拉伸',
+    title: '沿指定方向拉長或縮短零件局部區段，其餘特徵尺寸維持不變',
   },
   {
     id: 'holes',
     icon: <Icon name="fillHoles" />,
-    label: 'Fill holes',
-    title: 'Close the holes a scanner left, every one smaller than a size you set, with patches that carry the surface across',
+    label: '自動補洞',
+    title: '自動填補小於指定尺寸的掃描破洞，並依周圍曲率平順過渡',
   },
   {
     id: 'smooth',
     icon: <Icon name="smoothMesh" />,
-    label: 'Smooth',
-    title: 'Take the scanner’s scatter out of the surface, never moving any point further than a limit you set, sharp edges held',
+    label: '表面平滑',
+    title: '消除掃描噪點與顆粒感，同時限制最大偏移量並保留銳利邊緣',
   },
   {
     id: 'densify',
     icon: <MeshIcon name="densify" />,
-    label: 'Densify',
-    title: 'Cut the triangles until none has an edge longer than a length you set, the surface where it was — for an STL exported from CAD, whose long triangles leave nothing inside its faces to fit on',
+    label: '網格細分',
+    title: '細分過長三角形使所有邊長不超過設定值，提升後續曲面擬合精度',
   },
   {
     id: 'offset',
     icon: <MeshIcon name="offsetSurface" />,
-    label: 'Shrink/expand',
-    title: 'Move the surface along its normal by a distance — out or in, the whole part or a marked region — not a scale: a bore gets narrower as the part grows',
+    label: '法向偏移',
+    title: '沿表面法線向外擴張或向內收縮指定距離（非等比縮放，可用於調整配合間隙）',
   },
   {
     id: 'boolean',
     icon: <Icon name="combine" />,
-    label: 'Boolean',
-    title: 'Take a solid body out of the scan, add it, or keep what the two share — a bore the scanner could not see to the bottom of, cut out with a cylinder modelled in Reverse engineer',
+    label: '布林運算',
+    title: '將實體與掃描件進行聯集、差集或交集運算',
   },
   {
     id: 'trim',
     icon: <MeshIcon name="trimToScan" />,
-    label: 'Trim to scan',
-    title: 'Cut a body modelled to mend a broken part to fit the scanned break — the missing piece, to print and glue in',
+    label: '依掃描修剪',
+    title: '以掃描斷裂面修剪修補實體，產生精準貼合斷口的修補件',
   },
   {
     id: 'shell',
     icon: <MeshIcon name="shellSolid" />,
-    label: 'Shell/hollow',
-    title: 'Hollow a closed part, leaving a wall of a thickness you set round a sealed cavity — or thicken an open surface into a solid',
+    label: '抽殼／加厚',
+    title: '將封閉實體抽殼掏空保留指定壁厚，或將開放曲面加厚成封閉實體',
   },
   {
     id: 'wrap',
     icon: <MeshIcon name="wrapSkin" />,
-    label: 'Wrap',
-    title: 'One closed skin round the part — everything inside dropped, every opening narrower than a gap you set bridged — for an assembly in one file, a part full of channels, a cracked scan',
+    label: '水密包覆',
+    title: '在零件外圍建立單一封閉水密外殼，自動橋接縫隙並忽略內部空腔',
   },
 ]
 
@@ -216,38 +216,30 @@ export function MeshPanel({
     <aside className="panel">
       <div className="group">
         <div className="sec-head">
-          Model
-          <InfoDot title="The scan">
+          掃描模型
+          <InfoDot title="掃描模型">
             <p>
-              The part as scanned — an <b>STL</b>, <b>PLY</b> or <b>OBJ</b> in millimetres. Align it
-              first in 3D Measure if it should land in CAD on its datums: a reduced mesh is made
-              from the scan where it stands, and exported there.
+              目前載入的掃描網格（支援 <b>STL</b>、<b>PLY</b>、<b>OBJ</b>）。若需在 CAD 中對齊基準，建議先於 3D 測量完成座標對齊。
             </p>
             <p>
-              <b>Remove islands</b>, <b>Delete marked</b>, <b>Flip normals</b>, <b>Cut</b>, <b>Mirror</b>, <b>Stretch</b>, <b>Fill holes</b>,{' '}
-              <b>Smooth</b>, <b>Densify</b>, <b>Shrink/expand</b>, <b>Boolean</b> and <b>Shell/hollow</b> edit a copy of the scan, shown
-              here in its place; every other workspace
-              goes on measuring the scan as it was until <b>Use for analysis</b> takes the copy into
-              use. <b>Reduce mesh</b> makes a light mesh beside it — of the copy, when there is one —
-              which <b>Apply</b> makes the edited copy, <b>Wrap</b> a closed skin round it the same way,
-              and <b>Trim to scan</b> a piece cut to fit its break.
+              編輯工具會先在「編輯複本」上執行，不影響其他工作區；確認後點擊<b>套用至全工作區分析</b>即可取代主掃描件。
             </p>
           </InfoDot>
         </div>
         <ModelSlot
-          role="Scan"
+          role="掃描件"
           name={scanName}
-          detail={`${count(scanTriangles)} triangles${edits.length > 0 ? ' · edited' : ''}`}
+          detail={`${count(scanTriangles)} 三角面${edits.length > 0 ? ' · 已編輯' : ''}`}
           dotColor="#8b9099"
           busy={busy}
           onOpen={onOpenScan}
         />
-        {!scanName && <p className="hint">Drop it anywhere in the window.</p>}
+        {!scanName && <p className="hint">將模型檔案拖曳至視窗任意處即可開啟。</p>}
       </div>
 
       <div className="group">
         <div className="sec-head">
-          Tools
+          網格工具
           <InfoDot title="Mesh tools">
             <p>
               Tools that work on the mesh itself rather than measure it. The edits are made on a copy

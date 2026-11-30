@@ -38,7 +38,7 @@ export function NameField({
 }) {
   return (
     <label className="field">
-      <span>Name</span>
+      <span>名稱</span>
       <input type="text" data-test={testId} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   )
@@ -54,7 +54,7 @@ export function RefSelect({
   value,
   testId,
   picking,
-  placeholder = 'Select…',
+  placeholder = '請選擇...',
   onChange,
   onPickNew,
 }: {
@@ -93,7 +93,7 @@ export function RefSelect({
             the one the select shows selected then. */}
         {onPickNew && (
           <option value="__pick__">
-            {picking ? 'Picking — click the scan…' : '+ Pick point on scan…'}
+            {picking ? '選取中 — 請點擊掃描件...' : '+ 在掃描件上選取點...'}
           </option>
         )}
       </select>

@@ -67,6 +67,8 @@ export class OrthoNavigator {
   /** Paint mode taking the claimed buttons whole, Shift and all — see
    *  setPaintMode. */
   private paintWhole = false
+  /** Paint mode claiming only plain left-drag so right-drag stays untouched. */
+  private paintLeftOnly = false
   /** A flat document has no third dimension to turn into: every orbit binding
    *  pans instead, and a single finger drags the sheet. See setPlanar. */
   private planar = false
@@ -195,10 +197,13 @@ export class OrthoNavigator {
    * goes instead of moving: for a sheet's selection box, which Shift adds to
    * the selection, as Shift does a click.
    */
-  setPaintMode(on: boolean, whole = false): void {
-    if (this.paintMode === on && this.paintWhole === (on && whole)) return
+  setPaintMode(on: boolean, whole = false, leftOnly = false): void {
+    const nextWhole = on && whole
+    const nextLeftOnly = on && leftOnly
+    if (this.paintMode === on && this.paintWhole === nextWhole && this.paintLeftOnly === nextLeftOnly) return
     this.paintMode = on
-    this.paintWhole = on && whole
+    this.paintWhole = nextWhole
+    this.paintLeftOnly = nextLeftOnly
     this.rebuildBindings()
     this.cancelGesture()
   }
@@ -243,8 +248,8 @@ export class OrthoNavigator {
       return
     }
     // Only the brush in 3D rubs out with the right button; the 2D region
-    // tool claims the left alone, so the right stays the camera's there.
-    const claimed = this.planar ? [LMB] : [LMB, RMB]
+    // tool and left-only 3D brushes claim the left alone, so the right stays the camera's.
+    const claimed = this.planar || this.paintLeftOnly ? [LMB] : [LMB, RMB]
     if (this.paintWhole) {
       this.bindings = [...base.filter((b) => !(claimed.includes(b.buttons) && !b.ctrl && !b.alt)), ...planarExtra]
       return
@@ -252,12 +257,16 @@ export class OrthoNavigator {
     const moved = base.map((b) =>
       claimed.includes(b.buttons) && !b.shift && !b.ctrl && !b.alt ? { ...b, shift: true } : b,
     )
+    const leftOnlyExtra: NavBinding[] =
+      this.paintLeftOnly && !this.planar && !moved.some((b) => b.buttons === RMB && b.shift && !b.ctrl && !b.alt)
+        ? [{ buttons: RMB, shift: true, action: 'orbit' }]
+        : []
     // A scheme that already used Shift with that button now has two bindings
     // for the same chord (Rhino's Shift+right pan behind its right-drag orbit,
     // say). First match wins, which puts the gesture that was plain — the one
     // the user reaches for without thinking — in front of the one that already
     // asked for a modifier.
-    this.bindings = [...moved, ...planarExtra]
+    this.bindings = [...moved, ...leftOnlyExtra, ...planarExtra]
   }
 
   /** Drop any in-flight gesture, so stale state cannot leak across a change of

@@ -26,7 +26,7 @@ import type { ControlScheme } from './navSchemes'
 import { OrthoViewport } from './orthoViewport'
 import { pinLabel } from './overlays'
 import { modHeld } from '../ui/platform'
-import type { ViewTheme } from './viewThemes'
+import { STAGE_GRID_LIGHT, type ViewTheme } from './viewThemes'
 import { LineWidthRegistry } from './lineWidthRegistry'
 import { labelSpot } from '../core/flat/drawing'
 import { combStrokes, curvatureNear, type CombReach, type CurvatureReading, type CurvatureRun } from '../core/flat/curvature'
@@ -128,6 +128,7 @@ export class FlatScene {
   private gridGroup = new THREE.Group()
   private gridCleanup: (() => void)[] = []
   private gridFrame: { origin: Vec2; xDir: Vec2 } | null = null
+  private gridColor = STAGE_GRID_LIGHT
   private gridSpacingDrawn = 0
   private gridExtentDrawn: DocBox | null = null
   /** Measured elements and the draft being built, in document units. */
@@ -745,7 +746,7 @@ export class FlatScene {
         mat.dispose()
       })
     }
-    addLines(minor, 0x8891a0, 0.3)
+    addLines(minor, this.gridColor, 0.85)
     // The two axes of the frame itself, in the tool amber — the crop-style
     // emphasis that shows where zero runs.
     addLines(axes, 0xe8a33d, 0.85)
@@ -2093,6 +2094,10 @@ export class FlatScene {
 
   setViewTheme(theme: ViewTheme): void {
     this.viewport.setTheme(theme)
+    if (this.gridColor !== theme.stageGrid) {
+      this.gridColor = theme.stageGrid
+      if (this.gridFrame) this.rebuildGrid()
+    }
   }
 
   /** How heavy a fitted curve is drawn, in pixels (Settings → Lines). The

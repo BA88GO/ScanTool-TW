@@ -41,39 +41,17 @@ export function SmoothTool({
   return (
     <div className="group" data-test="smooth-tool">
       <div className="sec-head">
-        Smooth
-        <InfoDot title="Smoothing the scan">
+        表面平滑
+        <InfoDot title="表面平滑處理">
           <p>
-            A scanner's scatter is bumps across the surface: it makes a flat face read as orange
-            peel, a reduction keep triangles for it, a thickness map speckle. Smoothing moves every
-            point onto a surface fitted to the scan around it — a gently curved patch{' '}
-            <b>Smooth bumps up to</b> across. A bump smaller than the patch is averaged away; a face,
-            a bore or a fillet larger than it is what the patch fits, and stays where it was, so the
-            part is not shrunk. Points move along the surface's normal only.
-          </p>
-          <p>
-            No point ever moves further than <b>Move at most</b> from where the scanner put it. It
-            starts well past the scatter of a good scan, to hold back only a fit that has run off;
-            set it lower to be sure of what the part's shape can lose.
-          </p>
-          <p>
-            <b>Keep sharp edges</b> fits each side of an edge where the surface turns by more than
-            30° on its own, so the faces are smoothed right up to the edge and the edge itself is
-            left as scanned: a machined edge is detail, not noise. Smoothing changes the edited
-            copy; <b>Ctrl+Z</b> puts it back.
-          </p>
-          <p>
-            <b>Marked region</b> smooths only the surface you mark with a window, the brush or a
-            lasso — a face that came out rough, leaving a textured one as it is. Each point moves
-            by less the nearer it is to the edge of the region, nothing at the edge itself, so the
-            smoothed patch runs into the scan around it without a step.
+            消除掃描件表面的顆粒與橘皮雜訊，同時維持原始輪廓不收縮。可設定最大頂點偏移上限與<b>保留銳利邊緣</b>；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <div className="field">
-        <span>Smooth</span>
-        <div className="moderow" role="radiogroup" aria-label="What to smooth">
+        <span>平滑範圍</span>
+        <div className="moderow" role="radiogroup" aria-label="平滑範圍">
           {(['all', 'marked'] as const).map((scope) => (
             <button
               key={scope}
@@ -83,19 +61,19 @@ export function SmoothTool({
               data-test={`smooth-scope-${scope}`}
               disabled={busy}
               onClick={() => m.setSmoothScope(scope)}
-              title={scope === 'all' ? 'Smooth the whole part' : 'Smooth only a region you mark on the part'}
+              title={scope === 'all' ? '平滑整個零件表面' : '僅平滑手動標記的局部區域'}
             >
-              {scope === 'all' ? 'Whole part' : 'Marked region'}
+              {scope === 'all' ? '整個零件' : '標記區域'}
             </button>
           ))}
         </div>
       </div>
       {regional && (
-        <MarkTools escapeNote="The marking stays until it is smoothed or cleared." onClear={onClear} />
+        <MarkTools escapeNote="標記將保留至執行平滑或清除為止。" onClear={onClear} />
       )}
 
       <NumberField
-        label="Smooth bumps up to"
+        label="平滑凸點跨距"
         testId="smooth-size"
         value={m.smoothSize}
         step={0.1}
@@ -103,10 +81,10 @@ export function SmoothTool({
         kind="length"
         disabled={busy}
         onCommit={m.setSmoothSize}
-        hint="Bumps smaller than this across are smoothed out; the part's shape larger than it stays. It starts at the orange peel a scanner leaves on a part this size."
+        hint="跨距小於此值的表面顆粒與噪點會被平滑，大於此值的零件特徵則予以保留。"
       />
       <NumberField
-        label="Move at most"
+        label="最大偏移上限"
         testId="smooth-limit"
         value={m.smoothLimit}
         step={0.01}
@@ -114,7 +92,7 @@ export function SmoothTool({
         kind="length"
         disabled={busy}
         onCommit={m.setSmoothLimit}
-        hint="No point moves further than this from where the scanner put it. It starts well past the scatter of a good scan of a part this size."
+        hint="單一頂點平滑時偏離原始掃描位置的最大上限，用來防止局部過度變形。"
       />
       <label className="checkrow">
         <input
@@ -124,7 +102,7 @@ export function SmoothTool({
           checked={m.smoothEdges}
           onChange={(e) => m.setSmoothEdges(e.target.checked)}
         />
-        <span>Keep sharp edges</span>
+        <span>保留銳利邊緣</span>
       </label>
 
       <button
@@ -137,16 +115,16 @@ export function SmoothTool({
         {m.editing ? (
           <>
             <span className="spinner" />
-            Smoothing…
+            平滑運算中...
           </>
         ) : regional ? (
-          'Smooth the marked region'
+          '平滑標記區域'
         ) : (
-          'Smooth'
+          '執行平滑'
         )}
       </button>
       {regional && marked === 0 && (
-        <p className="hint">Mark the surface to smooth — pick Window, Brush or Lasso above.</p>
+        <p className="hint">請先使用上方框選、筆刷或套索標記要平滑的區域。</p>
       )}
     </div>
   )

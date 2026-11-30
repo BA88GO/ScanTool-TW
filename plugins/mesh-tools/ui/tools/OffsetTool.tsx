@@ -39,42 +39,21 @@ export function OffsetTool({
   const regional = m.offsetScope === 'marked'
   const expand = m.offsetDirection === 'expand'
   const len = useLength()
-  const w = len.word()
-  // The example in the info, in round figures of the unit shown.
-  const ex = len.units === 'in' ? { ball: 1, by: 0.02, across: 1.04, bore: 0.04 } : { ball: 20, by: 0.5, across: 21, bore: 1 }
 
   return (
     <div className="group" data-test="offset-tool">
       <div className="sec-head">
-        Shrink / expand
-        <InfoDot title="Shrinking or expanding the surface">
+        法向偏移
+        <InfoDot title="法向擴張／收縮">
           <p>
-            Every point of the surface moved along its normal by the same distance: out to{' '}
-            <b>expand</b>, in to <b>shrink</b>. Not a scale — a {ex.ball} {w} ball expanded by{' '}
-            {ex.by} {w} is {ex.across} {w} across, and a bore in the part comes out {ex.bore} {w}{' '}
-            narrower, where scaling would widen it. For the thickness a scanning spray added, a
-            clearance on a mating part, a print that came out a little fat.
-          </p>
-          <p>
-            Each point moves so that every face around it ends the distance from where it was —
-            even thickness, as a CAD offset has it. On a sharp edge the point moves further, square
-            to neither face, so both faces end the distance out and the edge stays sharp. Where
-            the surface would fold over itself — a dent shrunk past its depth, a spike of scatter
-            — the points are eased until it does not.
-          </p>
-          <p>
-            <b>Marked region</b> moves only the surface you mark with a window, the brush or a
-            lasso, as a step — like a face pushed. Where the face beside it runs along the move —
-            marked up to a machined edge — that face is stretched or shortened with it and the
-            edge stays sharp; elsewhere a wall joins the step to the surface around it. The edit
-            is made on the edited copy; <b>Ctrl+Z</b> puts it back.
+            將表面每一點沿法向量等距移動：<b>向外擴張</b>會使外形變大、內孔縮小；<b>向內收縮</b>則使外形縮小、內孔放大（與等比縮放不同）。適合補償顯像劑厚度、3D 列印裝配間隙或尺寸微調；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <div className="field">
-        <span>Move</span>
-        <div className="moderow" role="radiogroup" aria-label="What to move">
+        <span>套用範圍</span>
+        <div className="moderow" role="radiogroup" aria-label="套用範圍">
           {(['all', 'marked'] as const).map((scope) => (
             <button
               key={scope}
@@ -84,18 +63,18 @@ export function OffsetTool({
               data-test={`offset-scope-${scope}`}
               disabled={busy}
               onClick={() => m.setOffsetScope(scope)}
-              title={scope === 'all' ? 'Move the whole surface' : 'Move only a region you mark on the part, as a step'}
+              title={scope === 'all' ? '偏移整個零件表面' : '僅偏移手動標記的局部區域'}
             >
-              {scope === 'all' ? 'Whole part' : 'Marked region'}
+              {scope === 'all' ? '整個零件' : '標記區域'}
             </button>
           ))}
         </div>
       </div>
-      {regional && <MarkTools escapeNote="The marking stays until it is moved or cleared." onClear={onClear} />}
+      {regional && <MarkTools escapeNote="標記將保留至執行偏移或清除為止。" onClear={onClear} />}
 
       <div className="field">
-        <span>Direction</span>
-        <div className="moderow" role="radiogroup" aria-label="Which way to move">
+        <span>方向</span>
+        <div className="moderow" role="radiogroup" aria-label="偏移方向">
           {(['expand', 'shrink'] as const).map((direction) => (
             <button
               key={direction}
@@ -105,16 +84,16 @@ export function OffsetTool({
               data-test={`offset-${direction}`}
               disabled={busy}
               onClick={() => m.setOffsetDirection(direction)}
-              title={direction === 'expand' ? 'Out along the normal — the part grows, its bores narrow' : 'In along the normal — the part shrinks, its bores widen'}
+              title={direction === 'expand' ? '沿法線向外擴張（外形變大、內孔變小）' : '沿法線向內收縮（外形變小、內孔變大）'}
             >
-              {direction === 'expand' ? 'Expand' : 'Shrink'}
+              {direction === 'expand' ? '向外擴張' : '向內收縮'}
             </button>
           ))}
         </div>
       </div>
 
       <NumberField
-        label="Distance"
+        label="偏移距離"
         testId="offset-distance"
         value={m.offsetDistance}
         step={0.01}
@@ -122,7 +101,7 @@ export function OffsetTool({
         kind="length"
         disabled={busy}
         onCommit={m.setOffsetDistance}
-        hint="How far the surface moves along its normal. Meant for corrections small against the part's features: a slot narrower than twice the distance closes over itself when the part is expanded, as a rib thinner than it does when it is shrunk."
+        hint="表面沿法向量偏移的距離（適合相對零件特徵較小的微調）。"
       />
 
       <button
@@ -135,14 +114,14 @@ export function OffsetTool({
         {m.editing ? (
           <>
             <span className="spinner" />
-            {expand ? 'Expanding…' : 'Shrinking…'}
+            {expand ? '擴張中...' : '收縮中...'}
           </>
         ) : (
-          `${expand ? 'Expand' : 'Shrink'} ${regional ? 'the marked region ' : ''}by ${typedLen(m.offsetDistance, len.units)}`
+          `${regional ? '標記區域' : ''}${expand ? '向外擴張' : '向內收縮'} ${typedLen(m.offsetDistance, len.units)}`
         )}
       </button>
       {regional && marked === 0 && (
-        <p className="hint">Mark the surface to move — pick Window, Brush or Lasso above.</p>
+        <p className="hint">請先使用上方框選、筆刷或套索標記要偏移的區域。</p>
       )}
     </div>
   )

@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { draftHolds, useStore, type SelectMode } from '../state/store'
 import { dimHolds } from '../state/historyStore'
 import { sectionElementsOf, useFlat } from '../state/flatStore'
+import { usePrefs } from '../state/prefsStore'
 import { usePulse } from '../app/useHints'
 import { ELEMENT_KINDS, elementKindInfo } from '../core/elements/kinds'
 import { describeCut, sectionRefName, tiltOf } from '../core/section/frame'
@@ -130,6 +131,7 @@ export function Panel({
 }) {
   const fileName = useStore((s) => s.fileName)
   const busy = useStore((s) => s.busy)
+  const noviceMode = usePrefs((s) => s.noviceMode)
   // Every reading in the lists is written in the units shown.
   const units = useUnits()
   /** What a constructed row says on hover: what it is built from, and that it
@@ -453,7 +455,7 @@ export function Panel({
       )}
 
       <DimensionSection editorOpen={editorOpen} onPickPoint={onPickPoint} />
-      <ToleranceSection editorOpen={editorOpen} />
+      {!noviceMode && <ToleranceSection editorOpen={editorOpen} />}
 
       {fileName && (
         <>

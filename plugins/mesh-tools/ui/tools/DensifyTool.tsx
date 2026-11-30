@@ -14,29 +14,16 @@ export function DensifyTool({ ready, busy, onDensify }: { ready: boolean; busy: 
   return (
     <div className="group" data-test="densify-tool">
       <div className="sec-head">
-        Densify
-        <InfoDot title="Densifying">
+        網格細分
+        <InfoDot title="網格細分">
           <p>
-            An STL exported from CAD is cut into as few triangles as hold its shape: a flat face is
-            a fan of long, thin triangles from its edges, with no point inside it. A fit, a
-            segmentation or a section looking for points on that face finds none — the noise the
-            checks read on it is the bend between facets.
-          </p>
-          <p>
-            <b>Densify</b> cuts every edge longer than the length below at its middle, again and
-            again, until none is. Each new point lies on the facet it was cut from, so the surface
-            stays exactly where it was, and the mesh stays as closed as it was. A scan needs none
-            of this: its points are dense already.
-          </p>
-          <p>
-            Read radii afterwards off the rim points, which lie on the circle CAD drew: a facet's
-            middle lies inside it by the sagitta. <b>Ctrl+Z</b> takes the step back.
+            CAD 匯出的 STL 平面常由極少數長條三角形組成，缺乏內部頂點供曲面擬合。此工具會反覆對長邊中點進行細分，直到所有邊長不超過設定值，且完全不改變原始表面位置；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <NumberField
-        label="Longest edge"
+        label="最大邊長"
         testId="densify-edge"
         value={edge}
         step={0.1}
@@ -44,18 +31,18 @@ export function DensifyTool({ ready, busy, onDensify }: { ready: boolean; busy: 
         kind="length"
         disabled={busy}
         onCommit={setEdge}
-        hint="No edge left longer than this. It starts at a hundredth of the part's size; halving it makes about four times the triangles."
+        hint="細分後所有三角邊長皆不超過此值（數值減半約使三角面數增為四倍）。"
       />
 
       <div className="toolrow">
-        <button className="primary" data-test="densify-run" data-confirm={1} disabled={!ready || busy} onClick={onDensify} title="Cut the triangles down to the longest edge set">
+        <button className="primary" data-test="densify-run" data-confirm={1} disabled={!ready || busy} onClick={onDensify} title="細分三角形直到所有邊長不超過設定值">
           {editing ? (
             <>
               <span className="spinner" />
-              Densifying…
+              細分中...
             </>
           ) : (
-            'Densify'
+            '執行網格細分'
           )}
         </button>
       </div>

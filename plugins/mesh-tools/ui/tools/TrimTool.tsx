@@ -69,46 +69,23 @@ export function TrimTool({
   const len = useLength()
   const inch = len.units === 'in'
   // What leaves room for glue, in the unit shown.
-  const glue = inch ? 'a few thousandths' : 'a tenth or two'
-  const tooLong = inch ? 'an eighth of an inch or so' : 'a few millimetres'
+  const glue = inch ? '約 0.005 in' : '0.1～0.2 mm'
+  const tooLong = inch ? '約 1/8 in' : '數毫米'
 
   return (
     <>
       <div className="group" data-test="trim-tool">
         <div className="sec-head">
-          Trim to scan
-          <InfoDot title="Trimming a body to the scanned break">
+          依掃描修剪
+          <InfoDot title="依掃描斷裂面修剪修補件">
             <p>
-              For a part with a piece broken off: scan what is left, model the missing piece as a body
-              in the Reverse engineer workspace — to the part's nominal shape, and {tooLong} too long
-              at the break, so it reaches into the material that is still there — and cut it
-              here with the scanned fracture. What comes back is the piece that fits, to print and glue
-              in. The fracture is far too rough to model; it does not have to be.
-            </p>
-            <p>
-              Click the body on the part. The <b>break</b> is found where the scan lies deeper inside
-              the body than the <b>depth</b> — the fracture does, the part's own skins only dip into a
-              body modelled a little larger than the part — and marked on the part in teal. Put it right
-              with the marking tools if it caught something else, or mark it by hand; <b>Find again</b>{' '}
-              marks it as found.
-            </p>
-            <p>
-              The break is carried on past the body at its edges, thickened into a thin sheet, and the
-              body cut with it: the side the missing piece is on is kept (<b>Keep the other side</b>{' '}
-              turns that round). The body's own faces are never cut by anything but the break, so where
-              the model and the part differ a little, a small step at the joint is all it shows.
-            </p>
-            <p>
-              <b>Offset from break</b> sets the piece's mating face back from the fracture: 0 cuts on it,
-              {glue} of {inch ? 'an inch' : 'a millimetre'} leaves room for glue. The piece is shown over the scan
-              ghosted, its mating face in teal, and is not saved with the project — it is made again
-              with a click.
+              針對破損零件，先於「逆向工程」建立涵蓋缺損部位的修補實體（於斷口處多延伸 {tooLong} 伸入原件），再於此工具以掃描斷裂面修剪，即可取得精準貼合斷口的 3D 列印修補件。
             </p>
           </InfoDot>
         </div>
 
         {solids.length > 0 && (
-          <div className="boolean-solids" role="radiogroup" aria-label="Body to trim" data-test="trim-solids">
+          <div className="boolean-solids" role="radiogroup" aria-label="欲修剪的實體" data-test="trim-solids">
             {solids.map((x) => (
               <label key={x.key} className="checkrow" data-test="trim-solid" data-key={x.key}>
                 <input type="radio" name="trim-solid" checked={m.trimSolid === x.key} disabled={busy} onChange={() => m.setTrimSolid(x.key)} />
@@ -121,13 +98,12 @@ export function TrimTool({
         )}
         {solids.length === 0 && (
           <p className="hint" data-test="trim-no-solid">
-            Model the missing piece as a body in the Reverse engineer workspace, {tooLong} longer at
-            the break so it reaches into the part.
+            請先在「逆向工程」工作區建立缺損部位的修補實體，並於斷口處多延伸 {tooLong} 伸入原零件。
           </p>
         )}
         {solids.length > 0 && !solid && (
           <p className="hint" data-test="trim-pick-hint">
-            Click the body on the part — the one modelled to fill what is missing.
+            請點選要依斷裂面修剪的修補實體。
           </p>
         )}
 
@@ -135,36 +111,35 @@ export function TrimTool({
           <>
             {found === null && m.trimBreakError === null && (
               <p className="hint" data-test="trim-finding">
-                <span className="spinner" /> Finding the break…
+                <span className="spinner" /> 正在偵測斷裂面...
               </p>
             )}
             {found && (
               <p className="hint" data-test="trim-break">
-                The break is marked on the part in teal — {len.area(found.area, 1)}
-                {found.pieces > 1 ? ` in ${count(found.pieces)} pieces` : ''}. Put it right with the marking
-                tools if it caught anything but the fracture.
+                已以青綠色標示斷裂面（面積 {len.area(found.area, 1)}
+                {found.pieces > 1 ? `，共 ${count(found.pieces)} 區` : ''}）。若誤選其他區域，可使用下方標記工具修正。
               </p>
             )}
             {m.trimBreakError && (
               <p className="warnnote" data-test="trim-break-error">
-                ⚠ {m.trimBreakError}
+                {m.trimBreakError}
               </p>
             )}
-            <MarkTools escapeNote="The marking stays until the tool is put away." onClear={onClear} />
+            <MarkTools escapeNote="標記將保留至離開此工具為止。" onClear={onClear} />
             <button
               className="block"
               data-test="trim-find-again"
               disabled={busy}
               onClick={m.findTrimBreakAgain}
-              title="Mark the break afresh, where the scan lies deeper in the body than the depth — any change made by hand goes"
+              title="重新自動偵測斷裂面（將清除手動標記修改）"
             >
-              Find again
+              重新偵測斷裂面
             </button>
           </>
         )}
 
         <NumberField
-          label="Offset from break"
+          label="斷口退縮間隙"
           testId="trim-offset"
           value={m.trimOffset}
           step={0.05}
@@ -172,12 +147,12 @@ export function TrimTool({
           kind="length"
           disabled={busy}
           onCommit={m.setTrimOffset}
-          hint={`How far the piece's mating face sits back from the fracture. 0 cuts on it; ${glue} leaves room for glue.`}
+          hint={`修補件貼合面自斷裂面退縮的距離：0 緊貼斷口，${glue} 可預留膠水黏合間隙。`}
         />
 
         <label className="checkrow" data-test="trim-flip">
           <input type="checkbox" checked={m.trimFlip} disabled={busy} onChange={(e) => m.setTrimFlip(e.target.checked)} />
-          <span>Keep the other side</span>
+          <span>保留另一側</span>
         </label>
 
         <button
@@ -185,13 +160,13 @@ export function TrimTool({
           data-test="trim-advanced"
           aria-expanded={advanced}
           onClick={() => setAdvanced((on) => !on)}
-          title="The depth the break is found at"
+          title="調整斷裂面偵測深度門檻"
         >
-          Advanced
+          進階設定
         </button>
         {advanced && (
           <NumberField
-            label="Depth"
+            label="偵測深度"
             testId="trim-depth"
             value={m.trimDepth}
             step={0.05}
@@ -199,7 +174,7 @@ export function TrimTool({
             kind="length"
             disabled={busy}
             onCommit={m.setTrimDepth}
-            hint={`How much deeper in the body than its surface the scan must lie to be break. More than the part's skins dip into the body — a body modelled ${len.fmt(0.2, 1)} larger than the part, and the scanner's scatter on top — and less than the fracture lies anywhere.`}
+            hint={`掃描件深入實體表面超過此深度時即判定為斷裂面（建議大於 ${len.fmt(0.2, 1)} 並小於實際斷口深度）。`}
           />
         )}
 
@@ -213,12 +188,12 @@ export function TrimTool({
           {running ? (
             <>
               <span className="spinner" />
-              Trimming…
+              修剪中...
             </>
           ) : solid ? (
-            `Trim ${solid.name} to the break`
+            `依斷裂面修剪 ${solid.name}`
           ) : (
-            'Trim to the break'
+            '執行依掃描修剪'
           )}
         </button>
         {m.trimMessage && (
@@ -232,37 +207,32 @@ export function TrimTool({
         <div className="group" data-test="trim-result">
           <div className="dro hero">
             <div className="dro-label">
-              <span>{made.name}, trimmed</span>
-              <span>{made.report.offset > 0 ? `${typedLen(made.report.offset, len.units)} off the break` : 'on the break'}</span>
+              <span>{made.name}（已修剪）</span>
+              <span>{made.report.offset > 0 ? `退縮 ${typedLen(made.report.offset, len.units)}` : '緊貼斷口'}</span>
             </div>
             <div className="dro-window" data-test="trim-volume">
               <b>{len.vol(made.report.volume, 1, { bare: true })}</b>
               <span>{len.word(3).toUpperCase()}</span>
             </div>
             <div className="dro-note">
-              of {len.vol(made.report.bodyVolume, 1)} in the body{made.flip ? ' · the other side' : ''}
+              原實體體積 {len.vol(made.report.bodyVolume, 1)}{made.flip ? ' · 保留另一側' : ''}
             </div>
           </div>
           <div className="kv" data-test="trim-mating">
-            <span className="name">Mating face</span>
+            <span className="name">貼合面面積</span>
             <b>{len.area(made.report.matingArea, 1)}</b>
           </div>
           {made.report.fit && (
             <div className="kv" data-test="trim-gap">
               <span className="name">
-                Off the part
-                <InfoDot title="The gap, measured">
+                貼合間隙
+                <InfoDot title="實測貼合間隙">
                   <p>
-                    How far the mating face is from the scan, where it lies over the break: at the
-                    median, and the range 90 % of it lies in. It is the offset, as near as the scan
-                    lets it be — {made.report.slab / 2 === made.report.offset ? '' : `${inch ? len.fmt(made.report.slab / 2, 2) : 'a hundredth'} at an offset of 0, the thinnest the cut can be, and `}
-                    further off in a groove narrower than twice the offset, which the face bridges,
-                    and along the joint's edges, where the break was carried out past the part.
+                    貼合面與掃描斷裂面之間的中位數間隙與 90% 分佈範圍。
                   </p>
                   <p>
-                    <b>Gap</b> in the view bar colours the face by it. Least:{' '}
-                    {len.fmt(made.report.slab / 2 + made.report.fit.min, 3)}, most:{' '}
-                    {len.fmt(made.report.slab / 2 + made.report.fit.max, 3)}.
+                    最小：{len.fmt(made.report.slab / 2 + made.report.fit.min, 3)}，最大：{' '}
+                    {len.fmt(made.report.slab / 2 + made.report.fit.max, 3)}。
                   </p>
                 </InfoDot>
               </span>
@@ -270,25 +240,24 @@ export function TrimTool({
                 {len.fmt(made.report.slab / 2 + made.report.fit.median, 3)}
                 <span className="dim">
                   {' '}
-                  · 90 % {len.fmt(made.report.slab / 2 + made.report.fit.p05, 3, { bare: true })}–{len.fmt(made.report.slab / 2 + made.report.fit.p95, 3, { bare: true })}
+                  · 90% {len.fmt(made.report.slab / 2 + made.report.fit.p05, 3, { bare: true })}–{len.fmt(made.report.slab / 2 + made.report.fit.p95, 3, { bare: true })}
                 </span>
               </b>
             </div>
           )}
           <div className="kv">
-            <span className="name">Break</span>
+            <span className="name">斷裂面面積</span>
             <b>{len.area(made.report.break.area, 1)}</b>
           </div>
           {made.report.pieces > 1 && (
             <div className="kv">
-              <span className="name">Pieces</span>
+              <span className="name">分塊數量</span>
               <b>{count(made.report.pieces)}</b>
             </div>
           )}
           {stale && (
             <p className="hint" data-test="trim-stale">
-              The settings have changed since this was trimmed — trim again to apply them. The export
-              writes the piece on screen.
+              參數已變更，請重新執行修剪以套用新設定。匯出將輸出目前畫面上的修補件。
             </p>
           )}
           <div className="divider" />
@@ -297,7 +266,7 @@ export function TrimTool({
             testId="export-trimmed-mesh"
             disabled={busy}
             onExport={onExport}
-            title="Save the piece as an STL or a 3MF where the part now stands — any alignment or move you applied comes with it"
+            title="將修剪後的修補件匯出為 STL 或 3MF（保留目前對齊姿態）"
           />
         </div>
       )}

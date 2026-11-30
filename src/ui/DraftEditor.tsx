@@ -7,7 +7,7 @@ import { creationMethod, methodsForKind, takesSurface } from '../core/elements/c
 import { isExtendable } from '../core/elements/extend'
 import { isOrientable } from '../core/elements/orient'
 import { elementKindInfo } from '../core/elements/kinds'
-import { formatDetail, formatPrimary, SIGMA_LABELS } from '../core/summary'
+import { formatDetail, formatPrimary } from '../core/summary'
 import { BASE_PLANE_SEEDS } from '../core/symmetry'
 import type { SigmaPreset } from '../core/types'
 import { useMark } from '../state/markStore'
@@ -25,6 +25,16 @@ import { OrientFields } from './OrientFields'
 import { NameField, providersFor, RefSelect } from './RefSelect'
 import { tintStyle } from './tint'
 import { useLength } from '../app/useUnits'
+import {
+  SIGMA_LABELS_ZH,
+  zhElementLabel,
+  zhElementNoun,
+  zhFitDetail,
+  zhMethodHint,
+  zhMethodLabel,
+  zhParamLabel,
+  zhSlotLabel,
+} from './zhLabels'
 
 export function DraftEditor({
   onSelectMode,
@@ -95,27 +105,26 @@ export function DraftEditor({
     draft !== null && method !== null && takesSurface(method) && selectMode === 'paint'
   // What the brush is being dragged over: the feature itself for a fit, the
   // part of the scan a search may use for a construction.
-  const marked = method?.mode === 'fit' ? draftKind?.noun ?? 'surface' : 'surface the search may use'
+  const nounZh = draftKind ? zhElementNoun(draftKind.noun) : '表面'
+  const marked = method?.mode === 'fit' ? nounZh : '搜尋範圍表面'
   const pickHint =
     !draft || !draftKind || !method
       ? ''
       : paintingSurface
         ? markGesture === null
-          ? `Pick a marking tool above, then drag over the ${marked}.`
+          ? `請從上方選取標記工具，再拖曳塗抹${marked}。`
           : paintCount === 0
-            ? `Drag over the ${marked} to mark it.`
-            : 'Keep marking to add more; right-drag rubs out.'
+            ? `拖曳塗抹${marked}以標記區域。`
+            : '繼續塗抹可增加區域；右鍵拖曳可擦除。'
         : draft.picks.length === 0 && draft.status !== 'ready'
-          ? method.hint
+          ? zhMethodHint(method.hint)
           : method.mode === 'pick'
             ? draft.kind === 'point'
-              ? `Click again to move the point, or ${edited ? 'save it' : 'create it'}.`
+              ? `再次點擊可移動點位，或直接${edited ? '儲存變更' : '建立'}。`
               : draft.picks.length < (method.minPicks ?? 1)
-                ? `${(method.minPicks ?? 1) - draft.picks.length} more point${
-                    (method.minPicks ?? 1) - draft.picks.length === 1 ? '' : 's'
-                  } to go — spread them around the ${draftKind.noun}.`
-                : `More points refine the fit, or ${edited ? 'save it' : 'create it'}.`
-            : `Add more points if the ${draftKind.noun} is split across unconnected patches.`
+                ? `還需選取 ${(method.minPicks ?? 1) - draft.picks.length} 點 — 請均勻分佈於${nounZh}上。`
+                : `可繼續取點提升擬合精度，或直接${edited ? '儲存變更' : '建立'}。`
+            : `若${nounZh}分成多個不相連區域，可再多點幾處合併擬合。`
 
   if (draft === null) return null
 
@@ -125,7 +134,7 @@ export function DraftEditor({
         <div className="draftbox" style={{ borderLeftColor: draftColor }}>
           <div className="sec-head">
             <span className="dot" style={{ background: draftColor }} />
-            {edited ? `Edit ${edited.name}` : `New ${draftKind.noun}`}
+            {edited ? `編輯 ${edited.name}` : `新建${nounZh}`}
           </div>
 
           {draft.editId !== undefined && (
@@ -139,23 +148,23 @@ export function DraftEditor({
           {edited && unlinkedSource(edited) && (
             <>
               <p className="hint" data-test="linked-note">
-                Linked: built from the elements below, and rebuilt whenever one of them changes.
+                已關聯：由下方來源元素建構而成，來源變動時會自動重新計算。
               </p>
               <button
                 type="button"
                 className="block"
                 data-test="unlink-element"
-                title="Keep it where it stands now, as coordinates of its own: it no longer moves when its sources do, and stays if they are deleted"
+                title="解除與來源元素的關聯，將目前座標固定為獨立元素，來源變動或刪除時不再受影響"
                 onClick={() => unlinkElement(edited.id)}
               >
-                Unlink from its sources
+                解除與來源元素的關聯
               </button>
             </>
           )}
 
           {kindMethods.length > 1 && (
             <label className="field">
-              <span>Created</span>
+              <span>建立方式</span>
               <select
                 data-test="draft-method"
                 value={draft.method}
@@ -163,7 +172,7 @@ export function DraftEditor({
               >
                 {kindMethods.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.label}
+                    {zhMethodLabel(m.label)}
                   </option>
                 ))}
               </select>
@@ -173,24 +182,16 @@ export function DraftEditor({
           {method.mode === 'fit' && (
             <label className="field">
               <span>
-                Surface
-                <InfoDot title="Which surface is fitted">
+                選取表面
+                <InfoDot title="擬合表面選取方式">
                   <p>
-                    <b>Found from a click:</b> click once on the feature and the patch grows outward
-                    across the scan on its own, stopping where the surface stops being flat or round
-                    enough to belong. Fast, and right most of the time.
+                    <b>點擊自動擴展：</b>點擊特徵表面一次，系統會自動向外擴展選取平順區域，速度快且適用大多數情境。
                   </p>
                   <p>
-                    <b>Marked by hand:</b> take exactly the triangles you want — with a window, a
-                    round brush or a lasso, the same three tools the deviation workspace marks a
-                    local fine fit with. Use it when a click runs off across a fillet, when noise
-                    breaks the feature into unconnected patches, or when only part of a face is
-                    worth trusting.
+                    <b>手動標記表面：</b>使用框選、圓形筆刷或套索精準框出目標三角形，適合處理圓角相連、雜訊較多或只需局部擬合的區域。
                   </p>
                   <p>
-                    Nothing is armed until you pick one of them: while a tool is live it takes both
-                    plain drags — left marks, right rubs out — and <b>Navigate</b> or Esc hands them
-                    back to the camera. Shift-drag orbits either way.
+                    啟用工具後，左鍵拖曳標記、右鍵拖曳擦除；按 <b>導覽</b> 或 Esc 可切回視角操作，按住 Shift 拖曳可隨時旋轉視角。
                   </p>
                 </InfoDot>
               </span>
@@ -199,8 +200,8 @@ export function DraftEditor({
                 value={selectMode}
                 onChange={(e) => onSelectMode(e.target.value as SelectMode)}
               >
-                <option value="auto">Found from a click</option>
-                <option value="paint">Marked by hand</option>
+                <option value="auto">點擊自動擴展</option>
+                <option value="paint">手動標記表面</option>
               </select>
             </label>
           )}
@@ -208,18 +209,13 @@ export function DraftEditor({
           {method.mode === 'construct' && method.surface && (
             <label className="field">
               <span>
-                Search on
-                <InfoDot title="Which surface the search may use">
+                搜尋範圍
+                <InfoDot title="搜尋範圍設定">
                   <p>
-                    <b>Whole scan:</b> every triangle of the part takes part — the right choice for
-                    a clean scan of the part alone.
+                    <b>整個掃描件：</b>使用零件全部三角形進行搜尋，適合乾淨無夾具的掃描件。
                   </p>
                   <p>
-                    <b>Marked surface:</b> mark the part of the scan the search may use, with the
-                    same window, brush and lasso a hand-marked fit uses, and leave out what should
-                    not count — a fixture, a stamped number, a patch the scanner missed or
-                    smeared. Only the marked points are searched, and only the marked triangles
-                    are surface a mirror image may land on. The marking is saved with the element.
+                    <b>手動標記區域：</b>僅針對標記的區域進行搜尋，可排除夾具、刻印字樣或掃描破洞干擾。
                   </p>
                 </InfoDot>
               </span>
@@ -228,8 +224,8 @@ export function DraftEditor({
                 value={selectMode}
                 onChange={(e) => onSelectMode(e.target.value as SelectMode)}
               >
-                <option value="auto">Whole scan</option>
-                <option value="paint">Marked surface</option>
+                <option value="auto">整個掃描件</option>
+                <option value="paint">手動標記區域</option>
               </select>
             </label>
           )}
@@ -237,18 +233,18 @@ export function DraftEditor({
           {paintingSurface && (
             <MarkTools
               showCount={false}
-              escapeNote="Esc a second time discards the element — its marking is kept in the panel, under a Restore button, until the next element is started."
+              escapeNote="再按一次 Esc 將放棄目前草稿（標記區域仍會暫存於還原按鈕中，直到下次新建元素）。"
               onClear={onClearPaint}
             />
           )}
 
           {method.mode === 'construct' ? (
             <>
-              <p className="hint">{method.hint}</p>
+              <p className="hint">{zhMethodHint(method.hint)}</p>
               {method.id === 'plane-symmetry' && (
                 <>
                   <RefSelect
-                    label="Seed plane (optional)"
+                    label="種子平面（選填）"
                     options={[...BASE_PLANE_SEEDS, ...providersFor(['plane'], refPool, blocked)]}
                     value={draft.seed ?? null}
                     testId="draft-seed"
@@ -259,9 +255,9 @@ export function DraftEditor({
                     data-test="find-symmetry"
                     disabled={busy || draft.status === 'fitting'}
                     onClick={onFindSymmetry}
-                    title="Reflect the scan through the seed — a coordinate plane, a plane element or a section; with none, through each of its principal planes — fit the reflection back onto the scan, and read the mirror plane off the fit"
+                    title="以種子平面或主軸平面鏡像掃描件並擬合重合，找出零件的對稱平面"
                   >
-                    {draft.status === 'ready' ? 'Find again' : 'Find symmetry plane'}
+                    {draft.status === 'ready' ? '重新搜尋' : '搜尋對稱平面'}
                   </button>
                 </>
               )}
@@ -273,7 +269,7 @@ export function DraftEditor({
               {method.slots.map((slot, i) => (
                 <RefSelect
                   key={i}
-                  label={slot.label}
+                  label={zhSlotLabel(slot.label)}
                   options={providersFor([slot.role], refPool, blocked, slot.kinds)}
                   value={draft.refs[i]}
                   testId={`draft-ref-${i}`}
@@ -293,7 +289,7 @@ export function DraftEditor({
                 return (
                   <label className="field" key={p.key}>
                     <span>
-                      {p.label}
+                      {zhParamLabel(p.label)}
                       {length ? ` (${len.word()})` : ''}
                     </span>
                     <input
@@ -316,17 +312,15 @@ export function DraftEditor({
 
           <div className="dro">
             <div className="dro-label">
-              <span>Preview</span>
+              <span>預覽</span>
               {paintingSurface ? (
                 <span data-test="paint-count">
-                  {paintCount.toLocaleString('en-US')} point
-                  {paintCount === 1 ? '' : 's'} marked
+                  已標記 {paintCount.toLocaleString('en-US')} 點
                 </span>
               ) : (
                 method.mode !== 'construct' && (
                   <span>
-                    {draft.picks.length} pick
-                    {draft.picks.length === 1 ? '' : 's'}
+                    {draft.picks.length === 0 ? '尚未選取點' : `已選取 ${draft.picks.length} 點`}
                   </span>
                 )
               )}
@@ -346,35 +340,35 @@ export function DraftEditor({
               {draft.status === 'empty' && (
                 <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>
                   {method.mode === 'construct'
-                    ? 'Incomplete'
+                    ? '尚未完成設定'
                     : paintingSurface
-                      ? 'Nothing marked'
+                      ? '尚未標記區域'
                       : draft.picks.length > 0
-                        ? `${draft.picks.length} of ${method.minPicks ?? 1} points`
-                        : 'No points picked'}
+                        ? `已選取 ${draft.picks.length} / ${method.minPicks ?? 1} 點`
+                        : '尚未選取點'}
                 </b>
               )}
               {draft.status === 'fitting' && (
                 <b>
                   <span className="spinner" />
-                  Fitting…
+                  擬合運算中...
                 </b>
               )}
-              {draft.status === 'failed' && <b>{draft.message ?? 'Failed'}</b>}
+              {draft.status === 'failed' && <b>{draft.message ?? '擬合失敗'}</b>}
               {draft.status === 'ready' &&
                 (() => {
                   const primary = formatPrimary(shownFit!, len.units)
                   if (shownFit!.kind === 'point' || shownFit!.kind === 'line' || primary === '') {
                     return (
                       <b className="tinted" style={tintStyle(draftColor)}>
-                        ✓ {draftKind.label}
+                        ✓ {zhElementLabel(draftKind.label)}
                       </b>
                     )
                   }
                   return <DroValue value={primary} color={draftColor} />
                 })()}
             </div>
-            {draft.status === 'ready' && <div className="dro-note">{formatDetail(shownFit!, len.units)}</div>}
+            {draft.status === 'ready' && <div className="dro-note">{zhFitDetail(formatDetail(shownFit!, len.units))}</div>}
           </div>
 
           {/* The design value behind the measurement, for the kinds defined by
@@ -400,16 +394,16 @@ export function DraftEditor({
             disabled={draft.status !== 'ready'}
             onClick={onConfirmDraft}
           >
-            {edited ? 'Save changes' : `Create ${draftKind.noun}`}
+            {edited ? '儲存變更' : `建立${nounZh}`}
           </button>
           <div className="toolrow">
             {method.mode !== 'construct' && !paintingSurface && (
               <button disabled={draft.picks.length === 0} onClick={onUndoPick}>
-                Undo point
+                復原上一點
               </button>
             )}
             <button data-test="cancel-draft" onClick={onCancelDraft}>
-              Cancel
+              取消
             </button>
           </div>
         </div>
@@ -422,34 +416,26 @@ export function DraftEditor({
       {draft && method?.mode === 'fit' && (
         <div className="group">
           <div className="g-label">
-            <span>Fitting {edited ? edited.name : `this ${draftKind?.noun ?? 'element'}`}</span>
+            <span>擬合設定 — {edited ? edited.name : nounZh}</span>
           </div>
           <label className="field">
-            <span>Method</span>
+            <span>演算法</span>
             <select value={draft.settings.method} disabled>
-              <option value="gaussian">Gaussian best-fit</option>
+              <option value="gaussian">高斯最佳擬合</option>
             </select>
           </label>
           <label className="field">
             <span>
-              Used points
-              <InfoDot title="Used points">
+              採用點範圍
+              <InfoDot title="採用點範圍（離群值濾除）">
                 <p>
-                  Every element is a Gaussian best fit — the plane, cylinder or sphere that
-                  minimises the squared distance to the points taken from the scan.
+                  每個元素皆以高斯最小平方最佳擬合計算。
                 </p>
                 <p>
-                  This is the outlier cut-off. Points further from that first fit than the chosen
-                  multiple of the standard deviation are dropped and the fit is repeated, so scan
-                  noise, a stray edge triangle or a speck of spray cannot drag the result. Tighter
-                  cut-offs give a cleaner element from fewer points; <i>all points</i> keeps
-                  everything.
+                  此設定決定離群值截斷標準：距離初次擬合結果超過指定標準差倍數（σ）的噪點將被剔除並重新擬合，可避免掃描雜訊或邊緣毛刺影響精度。選擇<i>全部點</i>則不剔除任何點。
                 </p>
                 <p>
-                  The setting belongs to this element: changing it re-fits this one from the
-                  points it was built on, and every other element keeps the cut-off it was
-                  measured with. Re-open an element to change its own. The last choice is
-                  what the next new element starts with.
+                  此設定僅套用於目前元素，不會影響其他已建立的元素。
                 </p>
               </InfoDot>
             </span>
@@ -461,7 +447,7 @@ export function DraftEditor({
             >
               {([3, 2, 1, 0] as SigmaPreset[]).map((k) => (
                 <option key={k} value={k}>
-                  {SIGMA_LABELS[k]}
+                  {SIGMA_LABELS_ZH[k]}
                 </option>
               ))}
             </select>

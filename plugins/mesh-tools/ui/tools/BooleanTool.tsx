@@ -11,9 +11,9 @@ import { useMeshTools } from '../../state/meshStore'
 import { count } from '../meshFormat'
 
 const BOOLEAN_OPS: { id: BooleanOp; label: string; title: string }[] = [
-  { id: 'subtract', label: 'Subtract', title: 'Take the solid out of the mesh — a bore cut out with the cylinder modelled in it' },
-  { id: 'add', label: 'Add', title: 'Add the solid to the mesh — a boss the scan is missing put back on' },
-  { id: 'intersect', label: 'Intersect', title: 'Keep only what the mesh and the solid share — the part trimmed to a box' },
+  { id: 'subtract', label: '差集', title: '從掃描網格中減去所選實體（例如挖除盲孔）' },
+  { id: 'add', label: '聯集', title: '將所選實體合併至掃描網格（例如補齊凸台）' },
+  { id: 'intersect', label: '交集', title: '僅保留掃描網格與所選實體的重疊部分' },
 ]
 
 export function BooleanTool({ ready, busy, onBoolean }: { ready: boolean; busy: boolean; onBoolean: () => void }) {
@@ -31,42 +31,19 @@ export function BooleanTool({ ready, busy, onBoolean }: { ready: boolean; busy: 
   const solids = booleanSolids(bySource)
   const inHand = solids.filter((x) => chosen.includes(x.key)).length
   const open = closed !== null && (closed.open > 0 || closed.bad > 0)
-  const edges = (n: number, what: string) => `${count(n)} ${what}${n === 1 ? '' : 's'}`
 
   return (
     <div className="group" data-test="boolean-tool">
       <div className="sec-head">
-        Boolean
-        <InfoDot title="A boolean with a solid">
+        布林運算
+        <InfoDot title="與實體進行布林運算">
           <p>
-            The mesh and a solid body made one: the solid <b>subtracted</b> from the mesh, <b>added</b>{' '}
-            to it, or the two cut down to what they share (<b>intersect</b>). Every solid on offer is
-            drawn on the part while the tool is in hand, and faintly through it, so its whole length is
-            in view; nothing is in hand as the tool opens — click each one to use, or tick it in the
-            list (<b>Select all</b> takes every one), and click it again to take it out. Those in
-            hand take the colour of what will happen to them — red what goes, green what
-            is added, blue what is kept. Several go as one, their union: every bore of a flange taken
-            out in one edit, the part trimmed to what either of two boxes holds. The tool is put away
-            once the operation is done.
-          </p>
-          <p>
-            The solids are the cylinders, cones and spheres shown in 3D Measure — each as it is drawn
-            there, at its <b>Assumed Ø</b> and out as far as it was extended — and the bodies modelled
-            in the Reverse engineer workspace. A bore the scanner could not see to the bottom of,
-            which the scanning software closed part way down, is cut out the way it was made: fit a
-            cylinder to the wall the scan does show, extend it down past the bottom of the bore and
-            up out through the surface, and subtract it here — give it the bore's design Ø as its
-            Assumed Ø if that is what it is to come out at.
-          </p>
-          <p>
-            A boolean needs the mesh closed: close its holes with <b>Fill holes</b> first. The surface
-            the solid brings — a bore's wall and floor — has no scan under it and is grey in the{' '}
-            <b>Deviation</b> view. <b>Ctrl+Z</b> puts the mesh back.
+            將掃描網格與 3D 測量建立的圓柱／圓錐／球體，或逆向工程建立的實體進行<b>差集</b>、<b>聯集</b>或<b>交集</b>運算。執行前網格須為封閉水密（可先使用<b>自動補洞</b>）；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
-      <div className="moderow boolean-ops" role="radiogroup" aria-label="Boolean operation">
+      <div className="moderow boolean-ops" role="radiogroup" aria-label="布林運算類型">
         {BOOLEAN_OPS.map((o) => (
           <button
             key={o.id}
@@ -88,23 +65,23 @@ export function BooleanTool({ ready, busy, onBoolean }: { ready: boolean; busy: 
           <button
             data-test="boolean-select-all"
             disabled={busy || inHand === solids.length}
-            title="Put every solid on offer in hand, to go as one"
+            title="全選所有可用實體"
             onClick={() => setSolids(solids.map((x) => x.key))}
           >
-            Select all
+            全選
           </button>
           <button
             data-test="boolean-select-none"
             disabled={busy || inHand === 0}
-            title="Take every solid out of hand"
+            title="取消選取所有實體"
             onClick={() => setSolids([])}
           >
-            Unselect all
+            全部取消
           </button>
         </div>
       )}
       {solids.length > 0 && (
-        <div className="boolean-solids" role="group" aria-label="Solids" data-test="boolean-solids">
+        <div className="boolean-solids" role="group" aria-label="可用實體" data-test="boolean-solids">
           {solids.map((x) => (
             <label key={x.key} className="checkrow" data-test="boolean-solid" data-key={x.key}>
               <input type="checkbox" checked={chosen.includes(x.key)} disabled={busy} onChange={() => toggleSolid(x.key)} />
@@ -119,28 +96,26 @@ export function BooleanTool({ ready, busy, onBoolean }: { ready: boolean; busy: 
         <p className="hint" data-test="boolean-pick-hint">
           {inHand === 0
             ? solids.length === 1
-              ? 'The solid is drawn on the part — click it to use it.'
-              : `The ${solids.length} solids are drawn on the part — click the ones to use.`
+              ? '實體已顯示於模型上 — 請點擊選取以套用運算。'
+              : `共 ${solids.length} 個實體顯示於模型上 — 請點擊或勾選要參與運算的實體。`
             : solids.length === 1
-              ? 'The solid is in hand — a click on the part takes it out again.'
-              : `${inHand} of ${solids.length} in hand${inHand > 1 ? ', as one' : ''} — a click on the part puts another in hand or takes one out.`}
+              ? '已選取該實體 — 再次點擊可取消選取。'
+              : `已選取 ${inHand} / ${solids.length} 個實體 — 點擊模型上的實體可增減選取。`}
         </p>
       )}
       {solids.length === 0 && (
         <p className="hint" data-test="boolean-no-solid">
-          Fit a cylinder, cone or sphere in 3D Measure, or model a body in the Reverse engineer
-          workspace. For a bore, fit a cylinder to its wall and extend it down past the bottom and
-          out through the surface.
+          請先在「3D 測量」擬合圓柱／圓錐／球體，或在「逆向工程」建立實體後，再進行布林運算。
         </p>
       )}
 
       {ready && (
         <p className={'hint' + (open ? ' warn' : '')} data-test="boolean-closed">
           {closed === null
-            ? 'Looking at whether the mesh is closed…'
+            ? '正在檢查網格是否封閉...'
             : open
-              ? `⚠ The mesh is not closed — ${[closed.open > 0 ? edges(closed.open, 'open edge') : '', closed.bad > 0 ? edges(closed.bad, 'edge') + ' shared by more than two triangles' : ''].filter(Boolean).join(' and ')}. A boolean needs a closed mesh: close it with Fill holes first.`
-              : 'The mesh is closed.'}
+              ? `網格尚未封閉（${[closed.open > 0 ? `${count(closed.open)} 條開放邊` : '', closed.bad > 0 ? `${count(closed.bad)} 條非流形邊` : ''].filter(Boolean).join('、')}）。布林運算需要封閉網格，請先使用「自動補洞」。`
+              : '網格已封閉水密。'}
         </p>
       )}
 
@@ -148,10 +123,10 @@ export function BooleanTool({ ready, busy, onBoolean }: { ready: boolean; busy: 
         {editing ? (
           <>
             <span className="spinner" />
-            Working…
+            運算中...
           </>
         ) : (
-          'Perform operation'
+          '執行布林運算'
         )}
       </button>
     </div>

@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="ScanRuler"><title>ScanRuler</title><circle cx="100" cy="100" r="96" fill="#1877c0"/><path d="M105.46 92.65 L83.63 80.05 L92.12 75.15 L113.94 87.75 L126.67 80.40 L122.43 82.85 L109.09 75.15 L117.58 70.25 L130.92 77.95 L145.00 69.82 L139.40 73.05 L117.58 60.45 L126.07 55.55 L147.89 68.15 L153.35 65.00 L100.00 34.20 L46.65 65.00 L100.00 95.80Z M96.36 102.10 L43.02 71.30 L43.02 132.90 L96.36 163.70Z M156.98 71.30 L103.64 102.10 L103.64 163.70 L156.98 132.90Z" fill="#ffffff" fill-rule="evenodd"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ScanTool-TW">
+  <title>ScanTool-TW</title>
+  <!-- 深炭黑圓角工業風底板 -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B1C1E" stroke="#323438" stroke-width="2" />
+  <!-- 背景微細工程格線 -->
+  <g stroke="#2A2C30" stroke-width="1">
+    <line x1="16" y1="8" x2="16" y2="56" />
+    <line x1="32" y1="8" x2="32" y2="56" />
+    <line x1="48" y1="8" x2="48" y2="56" />
+    <line x1="8" y1="16" x2="56" y2="16" />
+    <line x1="8" y1="32" x2="56" y2="32" />
+    <line x1="8" y1="48" x2="56" y2="48" />
+  </g>
+  <!-- 等角幾何量體外框與內稜線 -->
+  <path d="M32 12 L50 22 L50 42 L32 52 L14 42 L14 22 Z" fill="none" stroke="#E5E7EB" stroke-width="2.6" stroke-linejoin="round" />
+  <path d="M32 12 L32 32 M32 32 L14 22 M32 32 L50 22" fill="none" stroke="#9CA3AF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="32" y1="32" x2="32" y2="52" stroke="#E5E7EB" stroke-width="2.2" stroke-linecap="round" />
+  <!-- Shapr3D 幾何藍精準水平剖面切層 -->
+  <polygon points="32,23 53,33 32,43 11,33" fill="#2E7BFF" fill-opacity="0.28" stroke="#2E7BFF" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 基準量測中心節點 -->
+  <circle cx="32" cy="33" r="3" fill="#F3F4F6" stroke="#2E7BFF" stroke-width="1.8" />
+</svg>

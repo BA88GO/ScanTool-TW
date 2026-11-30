@@ -53,6 +53,11 @@ import { schemeById } from './viewer/navSchemes'
 import { sceneTheme } from './viewer/viewThemes'
 import { Viewer } from './ui/Viewer'
 import { Panel } from './ui/Panel'
+import { NoviceWizard } from './ui/NoviceWizard'
+import { HoleRepairSync } from './wizard/HoleRepairSync'
+import { PatchBrushSync } from './wizard/PatchBrushSync'
+import { FlattenBottomOverlay } from './wizard/FlattenBottomOverlay'
+import { RotateGizmoOverlay } from './wizard/RotateGizmoOverlay'
 import { TopBar } from './ui/TopBar'
 import { RecoveryBar } from './ui/RecoveryBar'
 import { AgentDataWarning } from './ui/AgentDataWarning'
@@ -95,6 +100,7 @@ import { PICK_MARK_TOOL_STATUS } from './app/deviationWorkspace'
 import { SceneSync } from './app/SceneSync'
 import { createSession, type AppSession } from './app/session'
 import { installCommandHost, type FlatHost, type FlatSheetView, type ProjectHost } from './commands/host'
+import { runCommand } from './commands/registry'
 import { commandRunning } from './commands/activity'
 import { takePairingLink } from './commands/agentLink'
 import { creaseNote } from './app/scanImport'
@@ -755,6 +761,88 @@ function Workbench() {
     hoverSink.current?.(hit ? readingAt(hit) : null)
   }
 
+  // 新手精靈步驟 2「點選底面重新對齊」狀態（透過點選面作為種子平面重跑對齊）
+  const [wizardPickBase, setWizardPickBase] = useState(false)
+  const [wizardRealigning, setWizardRealigning] = useState(false)
+  const wizardPickBaseRef = useRef(false)
+  wizardPickBaseRef.current = wizardPickBase
+  const noviceMode = usePrefs((s) => s.noviceMode)
+
+  // 前處理精靈與進階後處理互相切換後，於下一個渲染幀主動觸發 resize，
+  // 確保底層 WebGL 畫布與滑鼠點擊 Raycast 座標立即重新對齊新排版尺寸。
+  const prevNoviceModeRef = useRef(noviceMode)
+  useEffect(() => {
+    if (prevNoviceModeRef.current === noviceMode) return
+    prevNoviceModeRef.current = noviceMode
+    const rafId = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [noviceMode])
+
+  const handleStartPickBaseFace = () => {
+    clearPreview()
+    clearPaint()
+    const s = useStore.getState()
+    if (s.draft) s.cancelDraft()
+    if (s.dimDraft) s.cancelDimension()
+    if (s.alignDraft) s.cancelAlignment()
+    if (s.scaleDraft) s.cancelScale()
+    if (s.sectionDraft) s.cancelSection()
+    useShell.getState().setWorkspace('elements')
+    setWizardPickBase(true)
+    useStore.getState().setStatus('點選底面重新對齊 — 請在 3D 畫面中點擊零件底面，將自動擬合種子平面並擺正。')
+  }
+
+  const handleCancelPickBaseFace = () => {
+    setWizardPickBase(false)
+    useStore.getState().setStatus('')
+  }
+
+  const handleWizardBaseFacePick = async (hit: PickHit) => {
+    setWizardPickBase(false)
+    const client = clientRef.current
+    if (!client) {
+      useStore.getState().setError('網格運算核心尚未就緒。')
+      return
+    }
+    setWizardRealigning(true)
+    const store = useStore.getState()
+    store.setError(null)
+    store.setStatus('正在擬合點選底面並重新對齊…')
+    try {
+      const fit = await client.fit('plane', [...hit.vertices], store.settings)
+      if (fit.kind !== 'plane') {
+        throw new Error('點選位置無法擬合為平面，請改點較平坦的底面。')
+      }
+      await runCommand('align.datum', {
+        primary: { plane: { origin: fit.center, normal: fit.normal } },
+        primaryAxis: 'z-',
+      })
+      useStore.getState().setStatus('已依據點選底面完成種子平面重新對齊。')
+    } catch (e) {
+      useStore.getState().setError(e instanceof Error ? e.message : String(e))
+      useStore.getState().setStatus('')
+    } finally {
+      setWizardRealigning(false)
+    }
+  }
+
+  const handleWizardHorizontalSection = () => {
+    clearPreview()
+    clearPaint()
+    const s = useStore.getState()
+    if (s.draft) s.cancelDraft()
+    if (s.dimDraft) s.cancelDimension()
+    if (s.alignDraft) s.cancelAlignment()
+    if (s.scaleDraft) s.cancelScale()
+    useShell.getState().setWorkspace('elements')
+    s.startSection()
+    s.setSectionDraftKind('cut')
+    s.setSectionDraftRef('z')
+    s.setStatus('水平剖面已開啟 — 可拖曳 3D 箭頭、點擊模型表面或於精靈面板輸入 Z 高度，完成後點擊「鎖定高度」。')
+  }
+
   const handlePick = (hit: PickHit) => {
     // An agent's command has the panel's box open: a click now would land in
     // it. The person watches until it is done.
@@ -777,6 +865,11 @@ function Workbench() {
     }
     const faceVertices = hit.vertices
     if (!store.fileName || store.busy) return
+    // 新手精靈步驟 2 備援模式：點擊一次底面即以該面作為種子平面重跑對齊
+    if (wizardPickBaseRef.current) {
+      void handleWizardBaseFacePick(hit)
+      return
+    }
     // A row of the Scale part box collecting two points takes the raw click.
     if (store.scaleDraft?.pickRow != null && !store.draft) {
       store.addScalePick(hit.point)
@@ -1437,6 +1530,23 @@ function Workbench() {
   // The instruction of the moment rides above the model (app/stageHints);
   // everything else the tool has to say goes to the status strip.
   const fileName = useStore((s) => s.fileName)
+  // 離開新手模式、切換工作區或卸載模型時自動結束底面點選模式；按 Esc 亦可退出
+  useEffect(() => {
+    if (!wizardPickBase) return
+    if (!noviceMode || workspace !== 'elements' || !fileName) {
+      setWizardPickBase(false)
+      return
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setWizardPickBase(false)
+        useStore.getState().setStatus('')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [wizardPickBase, noviceMode, workspace, fileName])
   const vertexCountLoaded = useStore((s) => s.vertexCount > 0)
   const draftMode = draft ? creationMethod(draft.kind, draft.method).mode : null
   const openSlotHint = openSlotHintOf({ draft, draftMode, sectionDraft, alignDraft, dimDraft, elements, sections: storeSections, scaleDraft })
@@ -1528,7 +1638,32 @@ function Workbench() {
     ],
   }
 
+  const appliedAlignment = useStore((s) => s.appliedAlignment)
+  const scanScale = useStore((s) => s.scanScale)
+  const modelCenter = useStore((s) => s.modelCenter)
+  const modelSize = useStore((s) => s.modelSize)
   const scanGeometry = sceneRef.current?.scanGeometry() ?? null
+  const scanBounds = useMemo(() => {
+    if (!scanGeometry) return null
+    if (!scanGeometry.boundingBox) scanGeometry.computeBoundingBox()
+    const box = scanGeometry.boundingBox
+    if (
+      !box ||
+      !Number.isFinite(box.min.x) ||
+      !Number.isFinite(box.max.x) ||
+      !Number.isFinite(box.min.y) ||
+      !Number.isFinite(box.max.y) ||
+      !Number.isFinite(box.min.z) ||
+      !Number.isFinite(box.max.z)
+    ) {
+      return null
+    }
+    return {
+      x: { min: box.min.x, max: box.max.x },
+      y: { min: box.min.y, max: box.max.y },
+      z: { min: box.min.z, max: box.max.z },
+    }
+  }, [scanGeometry, fileName, vertexCountLoaded, appliedAlignment, scanScale, modelCenter, modelSize])
   const nominalGeometry = sceneRef.current?.nominalGeometry() ?? null
   // Both parts, side by side, in two viewports held in one pose. Only where
   // there is a second part to stand beside the scan: measuring against a fitted
@@ -1600,8 +1735,28 @@ function Workbench() {
       />
       <RecoveryBar recovery={recovery} />
       <ConnectorBar />
-      <div className="mid">
-        {onDeviation ? (
+      <div className={noviceMode ? 'mid wizard-mode' : 'mid'}>
+        {noviceMode && !picking && (
+          <NoviceWizard
+            pickingBaseFace={wizardPickBase}
+            realigningBase={wizardRealigning}
+            scanBounds={scanBounds}
+            onApplyManual={handleApplyManual}
+            onOpenScan={(f) => void openFile(f)}
+            // units-ok: in-memory Binary STL generated by hole repair is always in millimetres
+            onReplaceScan={(f) => openScan(f, 'mm')}
+            onStartPickBaseFace={handleStartPickBaseFace}
+            onCancelPickBaseFace={handleCancelPickBaseFace}
+            onStartHorizontalSection={handleWizardHorizontalSection}
+            onEditSection={handleEditSection}
+            onDeleteSection={handleDeleteSection}
+            onConfirmSection={handleConfirmSection}
+            onCancelSection={handleCancelSection}
+            onExportStl={() => void handleExportMesh('stl')}
+            onExportDxf={() => void handleFlatExportDxf()}
+          />
+        )}
+        {!noviceMode && (onDeviation ? (
           <DeviationPanel
             onOpenScan={(f) => void openFile(f)}
             onOpenNominal={(f) => void openNominalAsking(f)}
@@ -1675,7 +1830,7 @@ function Workbench() {
             onExportCloud={handleExportCloud}
             onFindSymmetry={() => void handleFindSymmetry()}
           />
-        )}
+        ))}
         <div className={anySplit ? 'stage split' : 'stage'}>
           {/* The viewport stays mounted behind the picker: unmounting it would
               throw away the mesh and its BVH, and both are expensive. It keeps
@@ -1724,6 +1879,10 @@ function Workbench() {
               plugin={active}
               cancelDraft={handleCancelDraft}
             />
+            {noviceMode && !picking && <HoleRepairSync sceneRef={sceneRef} />}
+            {noviceMode && !picking && <PatchBrushSync sceneRef={sceneRef} />}
+            {noviceMode && !picking && <FlattenBottomOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
+            {noviceMode && !picking && <RotateGizmoOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
             {!splitOpen && pluginSplit}
             {splitOpen && (
               <div className="splitcap">
@@ -1881,24 +2040,24 @@ function Workbench() {
           {/* With no card on the stage any more, the step that is still
               outstanding says so here instead — the reference that has yet to be
               loaded, or the element that has yet to be chosen. */}
-          {onDeviation && source === 'reference' && !picking && fileName && !nominalName && (
+          {!noviceMode && onDeviation && source === 'reference' && !picking && fileName && !nominalName && (
             <div className="hintchip" data-test="need-reference-chip">
               Scan loaded — open the reference model in the panel, or drop it anywhere
             </div>
           )}
-          {onDeviation && source === 'reference' && !picking && !align && fileName && nominalName && (
+          {!noviceMode && onDeviation && source === 'reference' && !picking && !align && fileName && nominalName && (
             <div className="hintchip" data-test="ready-chip">
               Both models loaded — align to fit the scan onto the reference
             </div>
           )}
-          {onDeviation && source === 'element' && !picking && fileName && targetId === null && (
+          {!noviceMode && onDeviation && source === 'element' && !picking && fileName && targetId === null && (
             <div className="hintchip" data-test="need-element-chip">
               {elements.some((e) => e.fit && e.kind !== 'point' && e.kind !== 'line')
                 ? 'Click the element to measure against — or choose it in the panel'
                 : 'No plane, cylinder or sphere yet — fit one in the 3D Measure workspace'}
             </div>
           )}
-          {onThickness && !picking && !hasThicknessMap && fileName && (
+          {!noviceMode && onThickness && !picking && !hasThicknessMap && fileName && (
             <div className="hintchip" data-test="thickness-ready-chip">
               Part loaded — measure its wall thickness in the panel
             </div>
@@ -1913,13 +2072,13 @@ function Workbench() {
                 : 'UNCALIBRATED — the file declares no scale, so sizes are pixels. Calibrate against a known length in the panel.'}
             </div>
           )}
-          {stageHint && workspace === 'elements' && <div className="hintchip">{stageHint}</div>}
-          {!stageHint && workspace === 'elements' && fileName && hintText && (
+          {!noviceMode && stageHint && workspace === 'elements' && <div className="hintchip">{stageHint}</div>}
+          {!noviceMode && !stageHint && workspace === 'elements' && fileName && hintText && (
             <div className="hintchip" data-test="hint-chip">
               {hintText}
             </div>
           )}
-          {markHint && !picking && (
+          {!noviceMode && markHint && !picking && (
             <div className="hintchip" data-test="mark-chip">
               {markHint}
             </div>

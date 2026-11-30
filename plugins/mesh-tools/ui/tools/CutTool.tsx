@@ -42,32 +42,16 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
   return (
     <div className="group" data-test="cut-tool">
       <div className="sec-head">
-        Cut
-        <InfoDot title="Cutting the scan">
+        平面切割
+        <InfoDot title="平面切割掃描件">
           <p>
-            The scan cut with a plane and one side of it taken off: the turntable or the table the
-            part stood on, a flat bottom for a part that is to be printed, one half of a part to
-            model on its own. While the tool is in hand the part is shown cut where the plane is,
-            the side that goes already taken away and the cut closed as it will be closed.
-          </p>
-          <p>
-            The plane is taken across one of the scan's <b>coordinate planes</b> — after a datum
-            alignment, the datum's, so <b>Z</b> 0 is the face the part was set on and <b>Z</b> 0.5
-            half a unit above it — or across an <b>element</b> with a direction: a plane's normal, the axis
-            of a cylinder, cone or line. It starts through the middle of the part; type where it
-            should be.
-          </p>
-          <p>
-            <b>Close flat</b> fills the cut face wherever the plane goes all the way round the
-            part, so a closed part stays closed. Where the scan is open across the plane the rim
-            stays open, and the result says so. The cut is made on the edited copy;{' '}
-            <b>Ctrl+Z</b> puts it back.
+            以基準平面或元素切斷掃描件並移除一側（如切除轉盤底座或建立平坦列印底面）。勾選<b>切口補平封口</b>會自動封閉封閉截面；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <label className="field">
-        <span>Cut across</span>
+        <span>切割基準</span>
         <select
           data-test="cut-ref"
           value={String(m.cutRef)}
@@ -76,13 +60,13 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
         >
           <PlaneRefOptions options={options} />
           {!axisName && !options.some((el) => el.id === m.cutRef) && (
-            <option value={String(m.cutRef)}>(deleted element)</option>
+            <option value={String(m.cutRef)}>（原元素已刪除）</option>
           )}
         </select>
       </label>
 
       <NumberField
-        label={axisName ?? 'Offset'}
+        label={axisName ?? '偏移距離'}
         testId="cut-offset"
         value={plane?.offset ?? m.cutOffset}
         step={0.1}
@@ -92,14 +76,14 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
         onCommit={m.setCutOffset}
         hint={
           axisName
-            ? `Where the plane is: its ${axisName} coordinate. It starts through the middle of the part.`
-            : 'How far the plane is moved along the element’s direction from its centre. It starts through the middle of the part.'
+            ? `切割平面所在的 ${axisName} 軸座標位置，預設通過零件中央。`
+            : '切割平面沿參照元素方向自其中心移動的距離，預設通過零件中央。'
         }
       />
 
       <div className="field">
-        <span>Keep</span>
-        <div className="moderow" role="radiogroup" aria-label="Side to keep">
+        <span>保留側</span>
+        <div className="moderow" role="radiogroup" aria-label="保留側">
           {(['plus', 'minus'] as const).map((k) => (
             <button
               key={k}
@@ -111,11 +95,11 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
               onClick={() => m.setCutKeep(k)}
               title={
                 k === 'plus'
-                  ? 'Keep the side the direction points to — above the XY plane, outside a fitted face'
-                  : 'Keep the other side'
+                  ? '保留正方向側'
+                  : '保留負方向側'
               }
             >
-              {`${k === 'plus' ? '+' : '−'}${axisName ?? ''} side`}
+              {`${k === 'plus' ? '+' : '−'}${axisName ?? ''} 側`}
             </button>
           ))}
         </div>
@@ -129,12 +113,10 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
           checked={m.cutCap}
           onChange={(e) => m.setCutCap(e.target.checked)}
         />
-        <span>Close flat</span>
-        <InfoDot title="Close flat">
+        <span>切口補平封口</span>
+        <InfoDot title="切口補平封口">
           <p>
-            Close the part with a flat face where the plane goes all the way round it — a ring where
-            it crosses a bore, a disc where it crosses a solid. Off, the cut is left open, as a scan
-            of a surface would be.
+            當切面完整穿過封閉區域時自動以平面封口；取消勾選則保留開放切口。
           </p>
         </InfoDot>
       </label>
@@ -149,13 +131,13 @@ export function CutTool({ ready, busy, onCut }: { ready: boolean; busy: boolean;
         {m.editing ? (
           <>
             <span className="spinner" />
-            Cutting…
+            切割中...
           </>
         ) : (
-          'Cut'
+          '執行切割'
         )}
       </button>
-      {!plane && <p className="hint">Choose what to cut across.</p>}
+      {!plane && <p className="hint">請先選擇切割基準。</p>}
       {plane && ready && <CutOutcomeLine outcome={m.cutPreview} cap={m.cutCap} />}
     </div>
   )
@@ -166,33 +148,31 @@ function CutOutcomeLine({ outcome, cap }: { outcome: CutOutcome | null; cap: boo
   if (!outcome) {
     return (
       <p className="hint">
-        <span className="spinner" /> Working out the cut…
+        <span className="spinner" /> 正在計算切割預覽...
       </p>
     )
   }
   if (!outcome.cuts) {
     return (
       <p className="hint" data-test="cut-misses">
-        The plane misses the part, or takes all of it — move it to where the part is to be cut.
+        切面未與零件相交或涵蓋整個零件 — 請調整切面位置。
       </p>
     )
   }
-  if (!cap) return <p className="hint">The part is shown as the cut would leave it, open.</p>
-  const n = (k: number, one: string, many: string) => `${count(k)} ${k === 1 ? one : many}`
+  if (!cap) return <p className="hint">預覽顯示切割後結果（切口保持開放）。</p>
   const bridged =
-    outcome.bridged > 0 ? `, bridging ${n(outcome.bridged, 'hole', 'holes')} in the scan at the cut` : ''
+    outcome.bridged > 0 ? `，並自動橋接切口處 ${count(outcome.bridged)} 個破洞` : ''
   if (outcome.open === 0) {
     return (
       <p className="hint" data-test="cut-closes">
-        The part is shown as the cut would leave it: closed flat{bridged}.
+        預覽顯示切割後結果：切口已補平封口{bridged}。
       </p>
     )
   }
   return (
     <p className="hint" data-test="cut-open">
-      The scan is open across the plane, so {n(outcome.open, 'stretch', 'stretches')} of the cut will
-      stay open — drawn grey on the part
-      {outcome.capped > 0 ? `; the rest closes flat${bridged}` : ''}.
+      掃描件於切面處為開放曲面，因此有 {count(outcome.open)} 段切口維持開放（以灰色標示）
+      {outcome.capped > 0 ? `；其餘區域已補平封口${bridged}` : ''}。
     </p>
   )
 }

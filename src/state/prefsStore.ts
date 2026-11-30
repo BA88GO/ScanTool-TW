@@ -89,12 +89,10 @@ const write = (key: string, value: string): void => {
   }
 }
 
-/** System unless told otherwise: an instrument that comes up in the chassis
- *  the rest of the desktop wears. index.html reads the same key the same way
- *  for the first paint. */
+/** 預設採明調工業風（Light）；若使用者曾手動切換則保留其偏好（含 system）。 */
 const storedUiTheme = (): UiTheme => {
   const v = read(UI_THEME_KEY)
-  return v === 'dark' || v === 'light' ? v : 'system'
+  return v === 'dark' || v === 'light' || v === 'system' ? v : 'light'
 }
 
 /** The operating system's preference, watched so that "System" follows it
@@ -173,6 +171,8 @@ interface PrefsState {
    *  only show once one has, and keep showing on later visits, before the
    *  puck is touched — the browser only reports one after that. */
   spaceMouseSeen: boolean
+  /** 新手模式：預設開啟，隱藏「壁厚分析」分頁與「GD&T 公差」區塊以精簡版面；關閉則為完整模式。 */
+  noviceMode: boolean
   settingsOpen: boolean
   setUiTheme: (theme: UiTheme) => void
   setColormap: (id: ColormapId) => void
@@ -193,6 +193,7 @@ interface PrefsState {
   setAgentToken: (token: string) => void
   setSpaceMouseSpeed: (speed: number) => void
   setSpaceMouseReversed: (axis: SpaceMouseAxisId, reversed: boolean) => void
+  setNoviceMode: (on: boolean) => void
   openSettings: (open: boolean) => void
 }
 
@@ -224,6 +225,8 @@ export const usePrefs = create<PrefsState>()((set) => {
     spaceMouseSpeed: spaceMouseSpeedOf(read(SPACE_MOUSE_SPEED_KEY)),
     spaceMouseReverse: spaceMouseReverseOf(read(SPACE_MOUSE_REVERSE_KEY)),
     spaceMouseSeen: read(SPACE_MOUSE_SEEN_KEY) === '1',
+    // 每次重新開啟或重新整理頁面一律強制預設進入「前處理精靈」，不從本機儲存還原上次模式
+    noviceMode: true,
     settingsOpen: false,
 
     setUiTheme: (theme) => {
@@ -320,6 +323,7 @@ export const usePrefs = create<PrefsState>()((set) => {
         write(SPACE_MOUSE_REVERSE_KEY, spaceMouseReverse.join(','))
         return { spaceMouseReverse }
       }),
+    setNoviceMode: (noviceMode) => set({ noviceMode }),
     openSettings: (settingsOpen) => set({ settingsOpen }),
   }
 })

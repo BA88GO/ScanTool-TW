@@ -23,31 +23,18 @@ export function EditedCopy({ busy, onUse, onDiscard, onExport }: { busy: boolean
   return (
     <div className="group" data-test="edited-copy">
       <div className="sec-head">
-        Edited copy
-        <InfoDot title="The edited copy">
+        編輯複本
+        <InfoDot title="編輯複本">
           <p>
-            The tools edit a copy of the scan, shown here in its place. Every other workspace — the
-            elements, the deviation and thickness maps, Reverse engineer — goes on measuring the scan
-            as it was, so nothing is fitted again until you say so.
-          </p>
-          <p>
-            <b>Use for analysis</b> makes the copy the scan every workspace measures: the elements
-            are fitted again on it and the maps measured again. <b>Discard</b> throws the copy away.
-            Both are one step of the undo history, and a saved project keeps the copy.{' '}
-            <b>Export mesh</b> saves the copy as it stands, as an STL or a 3MF, in the pose the scan is shown in.
-          </p>
-          <p>
-            <b>Deviation</b>, in the view bar under the part, colours the copy by how far it is from
-            the scan in use — what smoothing or an expansion moved, where a patch stands off the surface. Surface an edit made where the scan had none
-            — a filled hole, a cut's cap, a hollow's inner wall — has nothing to measure against and is grey.
+            所有網格工具皆先在「編輯複本」上作業，其他工作區仍維持原本掃描件。點擊<b>套用至全工作區分析</b>後，新網格將成為全工作區的主掃描件；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
       <div className="kv" data-test="edited-triangles">
-        <span className="name">Triangles</span>
+        <span className="name">三角面數</span>
         <b>
           {count(triangles)}
-          <span className="dim"> · scan in use {count(scanTriangles)}</span>
+          <span className="dim"> · 原掃描件 {count(scanTriangles)}</span>
         </b>
       </div>
       {pending.map((e, i) => (
@@ -57,27 +44,26 @@ export function EditedCopy({ busy, onUse, onDiscard, onExport }: { busy: boolean
         </div>
       ))}
       <p className="hint">
-        Not in use yet — every other workspace measures the scan as it was. <b>Deviation</b> in the
-        view bar shows how far the copy is from it.
+        尚未套用至其他工作區。可透過下方視角列的<b>偏差色圖</b>檢視與原掃描件的差異。
       </p>
       <div className="toolrow">
-        <button data-test="discard-edited" disabled={busy} onClick={onDiscard} title="Throw the copy and its edits away — Ctrl+Z brings them back">
-          Discard
+        <button data-test="discard-edited" disabled={busy} onClick={onDiscard} title="放棄此編輯複本（按 Ctrl+Z 可復原）">
+          放棄
         </button>
         <ExportMeshButton
           testId="export-edited"
           disabled={busy}
           onExport={onExport}
-          title="Save the copy as an STL or a 3MF where it now stands — any alignment applied to the scan comes with it"
+          title="將此編輯複本匯出為 STL 或 3MF（保留目前對齊姿態）"
         />
         <button
           className="primary"
           data-test="use-edited"
           disabled={busy}
           onClick={onUse}
-          title="Make the copy the scan every workspace measures — the elements are fitted again on it"
+          title="以此編輯複本取代主掃描件，套用至所有工作區"
         >
-          Use for analysis
+          套用至全工作區分析
         </button>
       </div>
     </div>

@@ -12,8 +12,8 @@ import { useMeshTools, wrapStale } from '../../state/meshStore'
 import { count, typedLen } from '../meshFormat'
 
 const EDGES: { id: WrapEdges; label: string; title: string }[] = [
-  { id: 'sharp', label: 'Sharp', title: 'Rebuild the part’s sharp edges and corners on the wrap — for a machined or moulded part. A wrap grown keeps its rounds' },
-  { id: 'smooth', label: 'Smooth', title: 'Leave the edges as the wrap’s grid rounds them, by a fraction of the gap — for an organic shape, or a scan' },
+  { id: 'sharp', label: '銳利邊緣', title: '重建零件原本的銳利邊與角點（適合機械加工件或模具件）' },
+  { id: 'smooth', label: '平滑過渡', title: '保留包覆網格的自然圓滑邊緣（適合有機曲面或掃描件）' },
 ]
 
 export function WrapTool({
@@ -53,40 +53,22 @@ export function WrapTool({
   const made = m.wrapMade
   const r = made?.report
   const running = m.wrapStatus === 'running'
-  const n = (k: number, one: string, many: string) => `${count(k)} ${k === 1 ? one : many}`
   const seconds = r ? r.stages.reduce((t, s) => t + s.ms, 0) / 1000 : 0
 
   return (
     <>
       <div className="group" data-test="wrap-tool">
         <div className="sec-head">
-          Wrap
-          <InfoDot title="Wrapping a part in one closed skin">
+          水密包覆
+          <InfoDot title="建立水密封閉外殼">
             <p>
-              One closed skin round the part, for a mesh that is a mess inside: an assembly exported
-              as one file, channels and bosses inside a casting, shells that overlap or face the wrong
-              way, a scan with cracks. Everything inside goes, and the skin is easy to print or slice.
-            </p>
-            <p>
-              Think of a ball rolled all over the part from outside: the wrap is where it stopped. It
-              lies on the part wherever the ball touched it, and bridges every opening the ball could
-              not get through — every slot, hole or crack narrower than <b>Close gaps under</b>. Keep
-              that small: a groove narrower than it is closed over too.
-            </p>
-            <p>
-              An open sheet has no inside, so it wraps to nothing: <b>Grow by</b> half the thickness
-              it should have, and it comes out a solid that thick. Grown, the whole wrap stands that
-              far off the part.
-            </p>
-            <p>
-              The result is a preview, the bridges in amber. <b>Apply</b> makes it the edited copy, one
-              step of the undo history.
+              在零件外部建立單一封閉水密外殼，自動捨棄內部雜亂結構與重疊殼層，並橋接小於設定門檻的裂縫與孔洞，方便直接 3D 列印或切片。結果為預覽，點擊<b>套用</b>後設為編輯複本。
             </p>
           </InfoDot>
         </div>
 
         <NumberField
-          label="Close gaps under"
+          label="橋接間隙上限"
           testId="wrap-gap"
           value={m.wrapGap}
           step={0.1}
@@ -94,19 +76,11 @@ export function WrapTool({
           kind="length"
           disabled={busy}
           onCommit={m.setWrapGap}
-          hint={
-            <>
-              <p>Openings narrower than this are bridged; wider ones the wrap follows down.</p>
-              <p>
-                It starts at a two-hundredth of the part's size. The work grows as the gap shrinks: on a
-                large part a fine gap is closed on a coarser grid, and the result says so.
-              </p>
-            </>
-          }
+          hint="寬度小於此值的縫隙與孔洞會自動橋接封閉；大於此值則保留凹陷特徵。"
         />
 
         <NumberField
-          label="Grow by"
+          label="外擴偏移"
           testId="wrap-grow"
           value={m.wrapGrow}
           step={0.1}
@@ -114,16 +88,15 @@ export function WrapTool({
           kind="length"
           disabled={busy}
           onCommit={m.setWrapGrow}
-          hint="How far the wrap stands off the part all round. 0 lays it on the part; an open sheet needs half the thickness it should have — at most the gap."
+          hint="封閉外殼向外包覆的偏移距離。設為 0 則緊貼零件；若為開放曲面片，需設為目標厚度的一半。"
         />
         {m.wrapOpen !== null && m.wrapOpen > 0 && m.wrapGrow === 0 && (
           <p className="hint" data-test="wrap-open">
-            The mesh has {n(m.wrapOpen, 'open edge', 'open edges')}. Where it is a sheet rather than the
-            skin of a solid it has no inside, and wraps to nothing unless grown.
+            此網格含 {count(m.wrapOpen)} 條開放邊。若為單層開放曲面片，須設定外擴偏移量才能產生實體。
           </p>
         )}
 
-        <div className="moderow" role="radiogroup" aria-label="Edges">
+        <div className="moderow" role="radiogroup" aria-label="邊緣處理">
           {EDGES.map((x) => (
             <button
               key={x.id}
@@ -144,15 +117,15 @@ export function WrapTool({
           <div className="toolrow">
             <button className="primary" disabled data-test="wrap-run">
               <span className="spinner" />
-              Wrapping…
+              包覆運算中...
             </button>
-            <button data-test="wrap-cancel" onClick={onCancel} title="Stop the wrap — the mesh stays as it is">
-              Cancel
+            <button data-test="wrap-cancel" onClick={onCancel} title="停止包覆運算">
+              取消
             </button>
           </div>
         ) : (
           <button className="primary block" data-test="wrap-run" data-confirm={made && !stale ? undefined : 1} disabled={!ready || busy} onClick={onWrap}>
-            {made ? 'Wrap again' : 'Wrap'}
+            {made ? '重新包覆' : '執行水密包覆'}
           </button>
         )}
         {running && m.wrapStage && (
@@ -167,37 +140,37 @@ export function WrapTool({
         <div className="group" data-test="wrap-result">
           <div className="dro hero">
             <div className="dro-label">
-              <span>Wrap</span>
-              <span>{n(r.shells, 'shell', 'shells')}</span>
+              <span>水密包覆</span>
+              <span>{count(r.shells)} 個封閉殼層</span>
             </div>
             <div className="dro-window" data-test="wrap-triangles">
               <b>{count(r.triangles)}</b>
-              <span>TRIANGLES</span>
+              <span>三角面</span>
             </div>
             <div className="dro-note">
-              from {count(r.inputTriangles)} · gaps under {typedLen(r.settings.gap, len.units)} closed
-              {r.settings.grow > 0 ? ` · grown ${typedLen(r.settings.grow, len.units)}` : ''}
+              原 {count(r.inputTriangles)} 面 · 已封閉小於 {typedLen(r.settings.gap, len.units)} 間隙
+              {r.settings.grow > 0 ? ` · 外擴 ${typedLen(r.settings.grow, len.units)}` : ''}
             </div>
           </div>
 
           <div className="kv" data-test="wrap-dropped">
-            <span className="name">Triangles inside, dropped</span>
+            <span className="name">已捨棄內部三角面</span>
             <b>{count(r.dropped)}</b>
           </div>
           {r.settings.edges === 'sharp' && r.settings.grow === 0 && (
             <div className="kv" data-test="wrap-sharp">
-              <span className="name">Edges put back</span>
+              <span className="name">重建銳利邊緣</span>
               <b>
-                {count(r.sharpEdges)} points{r.sharpCorners > 0 ? ` · ${count(r.sharpCorners)} corner${r.sharpCorners === 1 ? '' : 's'}` : ''}
+                {count(r.sharpEdges)} 點{r.sharpCorners > 0 ? ` · ${count(r.sharpCorners)} 角點` : ''}
               </b>
             </div>
           )}
           <div className="kv" data-test="wrap-bridged">
-            <span className="name">Bridging openings</span>
+            <span className="name">橋接開口面積</span>
             <b>{len.area(r.bridgedArea, 1)}</b>
           </div>
           <div className="kv">
-            <span className="name">Volume</span>
+            <span className="name">體積</span>
             <b>
               {made.volumeBefore !== null ? `${len.vol(made.volumeBefore, 1)} → ` : ''}
               {len.vol(r.volume, 1)}
@@ -205,12 +178,10 @@ export function WrapTool({
           </div>
           <div className="kv">
             <span className="name">
-              Grid
-              <InfoDot title="How it was worked out">
+              網格精度
+              <InfoDot title="運算方式說明">
                 <p>
-                  The wrap is found on a grid a sixth of the gap across, and every vertex where it touches
-                  the part is then moved onto the part's own triangles — so it lies on the part as exactly
-                  as the part is meshed, whatever the grid.
+                  系統以間隙上限六分之一大小的網格建立外殼，再將接觸零件的頂點貼回原三角面以確保尺寸精確。
                 </p>
                 <p>
                   {r.stages.map((s) => `${s.name} ${(s.ms / 1000).toFixed(2)} s`).join(' · ')}
@@ -223,39 +194,36 @@ export function WrapTool({
           </div>
           {r.warning && (
             <p className="warnnote" data-test="wrap-warning">
-              ⚠ {r.warning}
+              {r.warning}
             </p>
           )}
           {r.coarsened && r.fullGap !== null && (
             <p className="warnnote" data-test="wrap-coarsened">
-              ⚠ The part is too large for a grid this fine: it was worked out on a coarser one, so gaps
-              near {typedLen(r.settings.gap, len.units)} are judged less exactly. At this size{' '}
-              {typedLen(r.fullGap, len.units)} is the smallest gap closed as exactly.
+              零件尺寸較大，已改用較粗網格運算；接近 {typedLen(r.settings.gap, len.units)} 的細小縫隙判定精度會略降（目前尺寸建議最小間隙為 {typedLen(r.fullGap, len.units)}）。
             </p>
           )}
           {stale && (
             <p className="hint" data-test="wrap-stale">
-              The settings have changed since this was wrapped — wrap again to use them. Apply takes the
-              wrap on screen.
+              參數已變更，請點擊「重新包覆」以套用新設定；直接套用將使用目前預覽結果。
             </p>
           )}
 
           <div className="divider" />
           <p className="hint" data-test="wrap-preview">
-            A preview: nothing has changed yet. The amber is where it bridges an opening.
+            目前為預覽狀態，尚未變更模型。琥珀色區域表示橋接封閉的開口。
           </p>
           <div className="toolrow">
-            <button data-test="wrap-discard" disabled={busy} onClick={onDiscard} title="Put the wrap away — the mesh is as it was">
-              Discard
+            <button data-test="wrap-discard" disabled={busy} onClick={onDiscard} title="放棄包覆預覽，保留原網格">
+              放棄
             </button>
             <button
               className="primary"
               data-test="wrap-apply"
               disabled={busy}
               onClick={onApply}
-              title="Make the wrap the edited copy, ready for Use for analysis — Ctrl+Z puts the mesh back"
+              title="將水密包覆結果設為編輯複本（按 Ctrl+Z 可復原）"
             >
-              Apply
+              套用
             </button>
           </div>
         </div>

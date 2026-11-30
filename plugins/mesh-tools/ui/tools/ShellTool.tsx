@@ -12,9 +12,9 @@ import { count, typedLen } from '../meshFormat'
 import { SurveyWait } from '../SurveyWait'
 
 const SIDES: { id: ThickenSide; label: string; title: string }[] = [
-  { id: 'in', label: 'Inward', title: 'The wall grows behind the surface — the scanned surface stays the outside' },
-  { id: 'out', label: 'Outward', title: 'The wall grows in front of the surface — the scanned surface becomes the inside' },
-  { id: 'both', label: 'Both sides', title: 'Half the thickness each way — the scanned surface runs down the middle of the wall' },
+  { id: 'in', label: '向內加厚', title: '壁厚向表面內側長出，掃描面維持為外表面' },
+  { id: 'out', label: '向外加厚', title: '壁厚向表面外側長出，掃描面成為內表面' },
+  { id: 'both', label: '雙向加厚', title: '向內外兩側各延伸一半厚度' },
 ]
 
 export function ShellTool({ ready, busy, onShell }: { ready: boolean; busy: boolean; onShell: (mode: 'hollow' | 'thicken') => void }) {
@@ -36,40 +36,21 @@ export function ShellTool({ ready, busy, onShell }: { ready: boolean; busy: bool
   const len = useLength()
   const t = typedLen(m.shellThickness, len.units)
   const twice = typedLen(2 * m.shellThickness, len.units)
-  const way = m.shellSide === 'out' ? 'outward' : m.shellSide === 'both' ? 'to both sides' : 'inward'
-  const n = (k: number, one: string, many: string) => `${count(k)} ${k === 1 ? one : many}`
+  const way = m.shellSide === 'out' ? '向外' : m.shellSide === 'both' ? '雙向' : '向內'
 
   return (
     <div className="group" data-test="shell-tool">
       <div className="sec-head">
-        Shell / hollow
-        <InfoDot title="Hollowing a part, or thickening a surface">
+        抽殼／加厚
+        <InfoDot title="抽殼掏空或曲面加厚">
           <p>
-            A <b>closed</b> part is hollowed: its outside stays as scanned, and an inner wall the
-            thickness in from it all round seals a cavity — what a resin print is hollowed with.
-            The inner wall is built from the part's distance field, not by moving the scan in:
-            where the part is thinner than twice the wall it simply stays solid, and the wall never
-            comes nearer the outside than the thickness. It is smoother and lighter than the scan,
-            needing none of its detail. The cavity is sealed; open it with <b>Boolean</b> or{' '}
-            <b>Cut</b> if it should drain.
-          </p>
-          <p>
-            An <b>open</b> surface — one side of a part, a sheet — is thickened into a solid: a
-            second skin the thickness from it, <b>inward</b> (the scanned surface stays the
-            outside), <b>outward</b> or half to <b>both sides</b>, and a wall round every rim
-            joining the two.
-          </p>
-          <p>
-            A part closed but for a few small holes — no larger than Fill holes would fill — is
-            asked to have them filled first, so it can be hollowed; thickened as it is, it would
-            come out with a wall round every hole. <b>Cut</b> shows the inside without cutting.{' '}
-            <b>Ctrl+Z</b> puts the part back.
+            <b>封閉實體</b>會執行抽殼掏空：保留原始外表面，向內建立指定壁厚的封閉內腔（適合光固化 3D 列印省料）。<b>開放曲面</b>則會依指定方向加厚成為封閉實體；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <NumberField
-        label={mode === 'hollow' ? 'Wall' : 'Thickness'}
+        label={mode === 'hollow' ? '保留壁厚' : '加厚厚度'}
         testId="shell-thickness"
         value={m.shellThickness}
         step={0.5}
@@ -77,11 +58,11 @@ export function ShellTool({ ready, busy, onShell }: { ready: boolean; busy: bool
         kind="length"
         disabled={busy}
         onCommit={m.setShellThickness}
-        hint={`The wall left round the cavity of a hollowed part, or the thickness an open surface is given. It starts at a hundred-and-twenty-fifth of the part's size — ${len.fmt(2, 0)} for a part a hand's width across.`}
+        hint={`掏空後保留的壁厚，或開放曲面加厚的厚度（預設約為零件尺寸的 1/125）。`}
       />
 
       {mode !== null && mode !== 'hollow' && (
-        <div className="moderow shell-sides" role="radiogroup" aria-label="Which way to thicken">
+        <div className="moderow shell-sides" role="radiogroup" aria-label="加厚方向">
           {SIDES.map((x) => (
             <button
               key={x.id}
@@ -99,35 +80,31 @@ export function ShellTool({ ready, busy, onShell }: { ready: boolean; busy: bool
         </div>
       )}
 
-      {ready && survey === null && <SurveyWait looking="Looking at the mesh…" />}
+      {ready && survey === null && <SurveyWait looking="正在檢查網格結構..." />}
       {survey && mode === 'hollow' && (
         <p className="hint" data-test="shell-closed">
-          The mesh is closed, so it is hollowed: the outside stays as it is, and an inner wall {t}
-          in from it seals a cavity. Where the part is thinner than {twice} it stays solid.
-          {survey.bad > 0 ? ` ${n(survey.bad, 'edge is', 'edges are')} shared by more than two triangles — the inside is read by which way the surface faces, and may be off there.` : ''}
+          此網格為封閉實體，將執行抽殼掏空：保留外表面並向內建立 {t} 壁厚之內腔；薄於 {twice} 的區域維持實心。
+          {survey.bad > 0 ? ` 偵測到 ${count(survey.bad)} 條非流形邊，內腔判定可能受影響。` : ''}
         </p>
       )}
       {survey && mode === 'thicken' && (
         <p className="hint" data-test="shell-open">
-          The mesh is an open surface — {n(survey.rims, 'open rim', 'open rims')} — so it is thickened
-          into a solid: a second skin {t} {way}, and a wall round every rim.
+          此網格為開放曲面（含 {count(survey.rims)} 條開放邊界），將{way}加厚 {t} 並封閉邊緣側壁成實體。
         </p>
       )}
       {survey && mode === 'holes' && (
         <p className="warnnote" data-test="shell-holes">
-          ⚠ The mesh is closed but for {n(survey.holes, 'hole', 'holes')} under {typedLen(survey.holeSize, len.units)}.
-          Hollowing needs it closed: fill {survey.holes === 1 ? 'it' : 'them'} first — or thicken it as
-          it is, with a wall round every hole.
+          此網格尚有 {count(survey.holes)} 個小於 {typedLen(survey.holeSize, len.units)} 的破洞。抽殼前請先執行「自動補洞」，或直接以開放曲面方式加厚。
         </p>
       )}
 
       {mode === 'holes' ? (
         <div className="toolrow">
-          <button data-test="shell-thicken-anyway" disabled={!ready || busy} onClick={() => onShell('thicken')} title="Thicken the surface as it is, a wall round every hole">
-            Thicken as it is
+          <button data-test="shell-thicken-anyway" disabled={!ready || busy} onClick={() => onShell('thicken')} title="直接依開放曲面加厚">
+            直接加厚
           </button>
-          <button className="primary" data-test="shell-fill-first" data-confirm={1} disabled={busy} onClick={() => m.setTool('holes')} title="Go to Fill holes, to close the holes and hollow the part after">
-            Fill holes first
+          <button className="primary" data-test="shell-fill-first" data-confirm={1} disabled={busy} onClick={() => m.setTool('holes')} title="前往自動補洞工具封閉破洞">
+            先前往補洞
           </button>
         </div>
       ) : (
@@ -141,14 +118,14 @@ export function ShellTool({ ready, busy, onShell }: { ready: boolean; busy: bool
           {m.editing ? (
             <>
               <span className="spinner" />
-              {mode === 'hollow' ? 'Hollowing…' : 'Thickening…'}
+              {mode === 'hollow' ? '抽殼中...' : '加厚中...'}
             </>
           ) : mode === 'hollow' ? (
-            `Hollow with a ${t} wall`
+            `抽殼掏空（壁厚 ${t}）`
           ) : mode === 'thicken' ? (
-            `Thicken ${t} ${way}`
+            `${way}加厚 ${t}`
           ) : (
-            'Shell'
+            '執行抽殼／加厚'
           )}
         </button>
       )}

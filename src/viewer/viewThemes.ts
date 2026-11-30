@@ -32,6 +32,8 @@ export interface ViewTheme {
    *  instrument rather than on top of it. This is the light instrument's;
    *  `sceneTheme` swaps in the dark one's when the interface is dark. */
   stage: number
+  /** Spatial / sheet grid line colour matching `--stage-grid` in styles.css. */
+  stageGrid: number
   /** Bare scan surface: what a vertex is coloured when nothing has been
    *  measured on it and no element owns it. */
   surface: readonly [number, number, number]
@@ -95,11 +97,14 @@ export interface ViewTheme {
   darkAccents?: ViewTheme['accents']
 }
 
-/** Chassis grey behind the parts, one for each interface theme — matching
- *  `--stage` in the stylesheet, light and dark. */
-export const STAGE_LIGHT = 0xdedcd6
-export const STAGE_DARK = 0x2e3135
+/** Shapr3D-style 3D stage background and grid line colours, matching `--stage`
+ *  and `--stage-grid` in the stylesheet, light and dark. */
+export const STAGE_LIGHT = 0xf2f3f5
+export const STAGE_DARK = 0x1b1c1e
+export const STAGE_GRID_LIGHT = 0xe2e4e8
+export const STAGE_GRID_DARK = 0x2a2c30
 const STAGE = STAGE_LIGHT
+const STAGE_GRID = STAGE_GRID_LIGHT
 
 export const VIEW_THEMES: readonly ViewTheme[] = [
   {
@@ -107,6 +112,7 @@ export const VIEW_THEMES: readonly ViewTheme[] = [
     label: 'Studio grey',
     hint: 'Matt grey part, evenly lit',
     stage: STAGE,
+    stageGrid: STAGE_GRID,
     // The machined-aluminium grey a map's unmeasured patches wear too — the two
     // mean the same thing here, that nothing has been measured on this surface.
     surface: UNMEASURED_RGB,
@@ -146,6 +152,7 @@ export const VIEW_THEMES: readonly ViewTheme[] = [
     label: 'Scanner blue',
     hint: 'Glossy blue under a hard light — surface detail stands out',
     stage: STAGE,
+    stageGrid: STAGE_GRID,
     // Deeper and duller than the first of the element colours (a saturated
     // #1877c0), which is painted straight onto this surface and has to read as
     // a patch on it. The hard key lifts it back to the familiar scanner blue —
@@ -196,7 +203,7 @@ export function themeById(id: string | null | undefined): ViewTheme {
 export function sceneTheme(id: string | null | undefined, dark: boolean): ViewTheme {
   const theme = themeById(id)
   if (!dark) return theme
-  return { ...theme, stage: STAGE_DARK, accents: theme.darkAccents ?? theme.accents }
+  return { ...theme, stage: STAGE_DARK, stageGrid: STAGE_GRID_DARK, accents: theme.darkAccents ?? theme.accents }
 }
 
 /** Dress a part in the scheme's finish. The scan, the reference and the parts

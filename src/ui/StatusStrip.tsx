@@ -83,11 +83,17 @@ export function StatusStrip() {
       <button
         className="stripimprint"
         onClick={() => openImprint(true)}
-        title="Impressum & Datenschutzerklärung"
+        title="基於開源專案 CNCKitchen/ScanRuler 改製，採 GNU AGPL-3.0-only 授權"
       >
-        § <span className="btxt">IMPRINT</span>
+        關於<span className="ltxt"> · 基於 CNCKitchen/ScanRuler 改製 (GNU AGPL-3.0-only)</span>
       </button>
-      <a href="https://www.cnckitchen.com" target="_blank" rel="noreferrer" data-test="local-note">
+      <a
+        href="https://github.com/CNCKitchen/ScanRuler"
+        target="_blank"
+        rel="noreferrer"
+        data-test="local-note"
+        title="基於開源專案 CNCKitchen/ScanRuler 改製，採 GNU AGPL-3.0-only 授權"
+      >
         {agentConnected ? (
           <>
             AGENT CONNECTED<span className="ltxt"> · WHAT IT READS GOES TO ITS AI MODEL</span>

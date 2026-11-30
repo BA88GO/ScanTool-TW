@@ -35,7 +35,7 @@ export function FlipTool({
     editing && asked === scope ? (
       <>
         <span className="spinner" />
-        Flipping…
+        反轉中...
       </>
     ) : (
       text
@@ -44,31 +44,18 @@ export function FlipTool({
   return (
     <div className="group" data-test="flip-tool">
       <div className="sec-head">
-        Flip normals
-        <InfoDot title="Flipping normals">
+        反轉法線
+        <InfoDot title="反轉法線方向">
           <p>
-            Which side of a surface is its outside is set by the order of each triangle's corners.
-            A part exported inside-out faces in everywhere, and a scan stitched from patches can
-            have some of them facing in — and the thickness map, the alignment,{' '}
-            <b>Shrink/expand</b>, <b>Shell/hollow</b> and <b>Boolean</b> all go by which way the
-            surface faces.
+            三角形頂點繞序決定表面朝外或朝內；壁厚分析、法向偏移、抽殼與布林運算皆仰賴正確法線方向。開啟視角列的<b>背面著色</b>可立即辨識朝向錯誤的面片。
           </p>
           <p>
-            A part that plainly encloses its volume inside-out is turned the right way out when it
-            is opened; an open scan, a sheet, or one with patches facing both ways is left as it
-            was wound. <b>Backfaces</b>, in the menu over the view bar's Scan key, colours the
-            inside of every triangle, so surface facing the wrong way shows.
-          </p>
-          <p>
-            <b>Flip all</b> turns every triangle over. <b>Flip marked</b> turns over the surface
-            you mark with a <b>window</b>, a <b>brush</b> or a <b>lasso</b> — a triangle when all
-            three of its corners are marked, exactly the triangles shown in amber. Nothing moves.
-            It flips the edited copy; <b>Ctrl+Z</b> turns it back.
+            <b>反轉全部</b>會翻轉整個零件；<b>反轉標記</b>則僅翻轉標記區域。按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
-      <MarkTools escapeNote="The marking stays until it is flipped or cleared." onClear={onClear} />
+      <MarkTools escapeNote="標記將保留至執行反轉或清除為止。" onClear={onClear} />
 
       <div className="toolrow">
         <button
@@ -79,26 +66,26 @@ export function FlipTool({
           data-confirm={1}
           disabled={!ready || busy || marked === 0}
           onClick={() => flip('marked')}
-          title="Turn the marked surface over — the triangles with all three corners marked"
+          title="翻轉已標記區域的三角面法線"
         >
-          {label('marked', 'Flip marked')}
+          {label('marked', '反轉標記')}
         </button>
         <button
           className={marked > 0 ? undefined : 'primary'}
           data-test="flip-all"
           disabled={!ready || busy}
           onClick={() => flip('all')}
-          title="Turn every triangle of the part over"
+          title="翻轉整個零件的所有三角面法線"
         >
-          {label('all', 'Flip all')}
+          {label('all', '反轉全部')}
         </button>
       </div>
       {ready && marked === 0 && !editing && (
-        <p className="hint">Mark the surface that faces the wrong way — pick Window, Brush or Lasso — or flip the whole part.</p>
+        <p className="hint">請以框選、筆刷或套索標記朝向錯誤的區域，或直接反轉全部。</p>
       )}
       {ready && !backfaces && (
         <p className="hint" data-test="flip-backfaces-hint">
-          Turn on <b>Backfaces</b> over the Scan key to see which way the surface faces.
+          建議在下方視角列的掃描選單中開啟<b>背面著色</b>，以檢視表面法線朝向。
         </p>
       )}
     </div>

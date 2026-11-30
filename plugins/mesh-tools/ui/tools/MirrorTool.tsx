@@ -13,8 +13,8 @@ import { cutPlaneOf } from '../../core/cutPlane'
 import { useMeshTools, type MirrorMode } from '../../state/meshStore'
 
 const MODES: { id: MirrorMode; label: string; title: string }[] = [
-  { id: 'whole', label: 'Whole part', title: 'Reflect the whole part across the plane — a left-hand part made of a right-hand one' },
-  { id: 'symmetric', label: 'Symmetric', title: 'Keep one side of the part and reflect it onto the other, which it replaces' },
+  { id: 'whole', label: '整個零件', title: '沿平面鏡像整個零件（例如左右件互換）' },
+  { id: 'symmetric', label: '對稱合成', title: '保留單側並鏡像至另一側，產生完全對稱零件' },
 ]
 
 export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: boolean; onMirror: () => void }) {
@@ -46,32 +46,17 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
   return (
     <div className="group" data-test="mirror-tool">
       <div className="sec-head">
-        Mirror
-        <InfoDot title="Mirroring the scan">
+        鏡像翻轉
+        <InfoDot title="鏡像翻轉掃描件">
           <p>
-            The scan reflected across a plane. <b>Whole part</b> reflects all of it: the left-hand
-            version of a right-hand bracket, a part scanned from its mirror image. The mirror
-            image is drawn see-through over the part while the tool is in hand.
-          </p>
-          <p>
-            <b>Symmetric</b> keeps one side of the part and reflects it onto the other, which it
-            replaces: a symmetric part scanned well on one side only, or damaged on one side. The
-            two halves join along the plane, so a closed part stays closed. A face lying in the
-            plane, such as the cap of a part already cut there, is dropped. The side that is
-            replaced is cut away on screen and the mirror image drawn in its place.
-          </p>
-          <p>
-            The plane is taken as <b>Cut</b> takes it: across one of the scan's{' '}
-            <b>coordinate planes</b>, or across an <b>element</b> with a direction. It starts
-            through the middle of the part; type where it should be. The mirror is made on the
-            edited copy; <b>Ctrl+Z</b> puts it back.
+            <b>整個零件</b>將整個掃描件沿平面鏡像；<b>對稱合成</b>保留單側並鏡像覆蓋另一側，適合修復單側破損或掃描不完整的對稱件。按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
       <div className="field">
-        <span>Mirror</span>
-        <div className="moderow" role="radiogroup" aria-label="What to mirror">
+        <span>模式</span>
+        <div className="moderow" role="radiogroup" aria-label="鏡像模式">
           {MODES.map((mode) => (
             <button
               key={mode.id}
@@ -90,7 +75,7 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
       </div>
 
       <label className="field">
-        <span>Across</span>
+        <span>鏡像基準面</span>
         <select
           data-test="mirror-ref"
           value={String(m.mirrorRef)}
@@ -99,13 +84,13 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         >
           <PlaneRefOptions options={options} />
           {!axisName && !options.some((el) => el.id === m.mirrorRef) && (
-            <option value={String(m.mirrorRef)}>(deleted element)</option>
+            <option value={String(m.mirrorRef)}>（原元素已刪除）</option>
           )}
         </select>
       </label>
 
       <NumberField
-        label={axisName ?? 'Offset'}
+        label={axisName ?? '偏移距離'}
         testId="mirror-offset"
         value={plane?.offset ?? m.mirrorOffset}
         step={0.1}
@@ -115,15 +100,15 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         onCommit={m.setMirrorOffset}
         hint={
           axisName
-            ? `Where the plane is: its ${axisName} coordinate. It starts through the middle of the part.`
-            : 'How far the plane is moved along the element’s direction from its centre. It starts through the middle of the part.'
+            ? `鏡像平面所在的 ${axisName} 軸座標位置，預設位於零件中央。`
+            : '鏡像平面沿參照元素方向自其中心移動的距離，預設位於零件中央。'
         }
       />
 
       {symmetric && (
         <div className="field">
-          <span>Keep</span>
-          <div className="moderow" role="radiogroup" aria-label="Side to keep">
+          <span>保留側</span>
+          <div className="moderow" role="radiogroup" aria-label="保留側">
             {(['plus', 'minus'] as const).map((k) => (
               <button
                 key={k}
@@ -135,11 +120,11 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
                 onClick={() => m.setMirrorKeep(k)}
                 title={
                   k === 'plus'
-                    ? 'Keep the side the direction points to, and mirror it onto the other'
-                    : 'Keep the other side, and mirror it onto this one'
+                    ? '保留正方向側並鏡像至另一側'
+                    : '保留負方向側並鏡像至另一側'
                 }
               >
-                {`${k === 'plus' ? '+' : '−'}${axisName ?? ''} side`}
+                {`${k === 'plus' ? '+' : '−'}${axisName ?? ''} 側`}
               </button>
             ))}
           </div>
@@ -156,20 +141,20 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         {m.editing ? (
           <>
             <span className="spinner" />
-            Mirroring…
+            鏡像運算中...
           </>
         ) : symmetric ? (
-          'Make symmetric'
+          '執行對稱合成'
         ) : (
-          'Mirror'
+          '執行鏡像翻轉'
         )}
       </button>
-      {!plane && <p className="hint">Choose what to mirror across.</p>}
+      {!plane && <p className="hint">請先選擇鏡像基準面。</p>}
       {plane && ready && (
         <p className="hint" data-test="mirror-hint">
           {symmetric
-            ? 'The side that is replaced is cut away and its new shape drawn in its place.'
-            : 'The mirror image is drawn see-through over the part.'}
+            ? '被取代側已切除，並於原處預覽對稱合成結果。'
+            : '半透明預覽顯示鏡像後的位置與姿態。'}
         </p>
       )}
     </div>

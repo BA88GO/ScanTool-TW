@@ -29,23 +29,23 @@ import { ScaleBox } from './ScaleBox'
  *  the signed axis — a bottom face faces down, so it lands on the floor plane.
  *  Ordered by how often each is what the user means. */
 const FACE_CHOICES: { axis: AxisDir; label: string }[] = [
-  { axis: 'z-', label: 'Bottom — points down (−Z)' },
-  { axis: 'z+', label: 'Top — points up (+Z)' },
-  { axis: 'y-', label: 'Front — points at you (−Y)' },
-  { axis: 'y+', label: 'Back — points away (+Y)' },
-  { axis: 'x+', label: 'Right — points right (+X)' },
-  { axis: 'x-', label: 'Left — points left (−X)' },
+  { axis: 'z-', label: '底面 — 朝下 (−Z)' },
+  { axis: 'z+', label: '頂面 — 朝上 (+Z)' },
+  { axis: 'y-', label: '前面 — 朝向您 (−Y)' },
+  { axis: 'y+', label: '後面 — 背向您 (+Y)' },
+  { axis: 'x+', label: '右面 — 朝右 (+X)' },
+  { axis: 'x-', label: '左面 — 朝左 (−X)' },
 ]
 
 /** Which way the step-2 edge runs, in the same on-screen words. The stage's
  *  origin arrows show the same directions in the viewport. */
 const EDGE_CHOICES: { axis: AxisDir; label: string }[] = [
-  { axis: 'x+', label: '+X — to the right' },
-  { axis: 'x-', label: '−X — to the left' },
-  { axis: 'y+', label: '+Y — away from you' },
-  { axis: 'y-', label: '−Y — toward you' },
-  { axis: 'z+', label: '+Z — up' },
-  { axis: 'z-', label: '−Z — down' },
+  { axis: 'x+', label: '+X — 向右' },
+  { axis: 'x-', label: '−X — 向左' },
+  { axis: 'y+', label: '+Y — 向後' },
+  { axis: 'y-', label: '−Y — 向前' },
+  { axis: 'z+', label: '+Z — 向上' },
+  { axis: 'z-', label: '−Z — 向下' },
 ]
 
 /** Numbered heading of one alignment step. */
@@ -54,7 +54,7 @@ function StepHead({ n, text, optional }: { n: number; text: string; optional?: b
     <div className="stephead">
       <span className="stepno">{n}</span>
       {text}
-      {optional && <span className="step-opt">optional</span>}
+      {optional && <span className="step-opt">選填</span>}
     </div>
   )
 }
@@ -62,12 +62,12 @@ function StepHead({ n, text, optional }: { n: number; text: string; optional?: b
 /** The six inputs of the manual move / rotate box, in the order the values
  *  are stored. A move is a length, typed in the units shown. */
 const MANUAL_FIELDS = [
-  { key: 'mx', label: 'Move X', unit: 'length' },
-  { key: 'my', label: 'Move Y', unit: 'length' },
-  { key: 'mz', label: 'Move Z', unit: 'length' },
-  { key: 'rx', label: 'Rotate about X', unit: '°' },
-  { key: 'ry', label: 'Rotate about Y', unit: '°' },
-  { key: 'rz', label: 'Rotate about Z', unit: '°' },
+  { key: 'mx', label: '平移 X', unit: 'length' },
+  { key: 'my', label: '平移 Y', unit: 'length' },
+  { key: 'mz', label: '平移 Z', unit: 'length' },
+  { key: 'rx', label: '繞 X 軸旋轉', unit: '°' },
+  { key: 'ry', label: '繞 Y 軸旋轉', unit: '°' },
+  { key: 'rz', label: '繞 Z 軸旋轉', unit: '°' },
 ] as const
 
 /** One alignment slot: an existing element, or the option to fill the slot by
@@ -117,10 +117,10 @@ function AlignSelect({
             onChange(e.target.value === '' ? null : Number(e.target.value))
         }}
       >
-        <option value="">Select…</option>
+        <option value="">請選擇...</option>
         {picks >= need && !picking && (
           <option value="__picked__">
-            {need === 1 ? 'Picked point ✓' : `${need} picked points ✓`}
+            {need === 1 ? '已選取 1 點 ✓' : `已選取 ${need} 點 ✓`}
           </option>
         )}
         {options.map((el) => (
@@ -130,8 +130,8 @@ function AlignSelect({
         ))}
         <option value="__pick__">
           {picking
-            ? `Picking — ${picks} / ${need} on the scan…`
-            : `+ Pick ${need === 1 ? 'a point' : `${need} points`} on the scan…`}
+            ? `選取中 — 已選取 ${picks} / ${need} 點...`
+            : `+ 在掃描件上選取 ${need} 點...`}
         </option>
       </select>
     </label>
@@ -206,43 +206,22 @@ export function AlignmentSection({
   return (
     <div className="group">
       <div className="sec-head">
-        Alignment
-        <InfoDot title="Alignment">
+        座標對齊
+        <InfoDot title="座標對齊">
           <p>
-            Where X, Y, Z and the zero point sit on the part. Until it is set the scan lies in
-            whatever pose the scanner left it in, so heights, offsets and anything measured
-            against an axis mean nothing.
+            設定零件的 X、Y、Z 座標軸與原點位置。未對齊前，掃描件會停留在掃描儀匯出的任意姿態，高度與軸向偏移將無從對應。
           </p>
           <p>
-            <b>Auto-align</b> reads the pose off the scan itself: the directions most of its faces
-            are square to, the axis its round walls run along, and the side it stood on — an open
-            scan is open where it sat, and a flat rim it ends in counts as the face that is
-            missing. It opens the
-            same three steps filled in, previewed on the part — change which side is down or which
-            way X runs, or replace a step, before anything is applied. A part with no flat faces
-            and no round walls gets its principal axes, which is a guess.
+            <b>自動對齊</b>會分析掃描件主要平面、圓柱軸向與擺放底面，自動預填 3-2-1 基準並即時預覽。
           </p>
           <p>
-            <b>Align part</b> places it in up to three steps — set a face on a coordinate plane,
-            run an edge or a bore along an axis, put the zero point on a corner. Each step takes a
-            measured element — the accurate choice, it averages thousands of scan points — or
-            points clicked straight on the scan, and the viewport previews every choice against
-            the coordinate planes before anything is applied.
+            <b>3-2-1 基準對齊</b>可依序指定基準面、方向軸與原點，支援選用已擬合元素或直接在掃描件上點選。
           </p>
           <p>
-            <b>Use symmetry</b>, in the Align part box, settles the pose on the part’s own mirror
-            plane: the plane is searched for on the scan — or taken from a symmetry plane already
-            measured — the axis nearest its normal is turned onto it, and the zero point is put on
-            it. The plane is then a coordinate plane of the part, which is what a sketch on the
-            middle and a Mirror want. With no pose set up yet it starts from Auto-align’s.
+            <b>套用對稱面</b>會將零件的對稱平面對齊至最接近的座標基準面並歸零原點。
           </p>
           <p>
-            <b>Move / rotate by numbers</b> applies a transform you already know instead. Both are
-            baked into the part, and <b>Reset alignment</b> puts it back.
-          </p>
-          <p>
-            <b>Scale part</b> makes the scan its true size — for a photogrammetry scan, which has none
-            of its own — from a length measured on it and the same length taken on the real part.
+            <b>數值平移／旋轉</b>與<b>縮放零件比例</b>可用於精確輸入座標變換或校正攝影測量模型的真實尺寸。
           </p>
         </InfoDot>
       </div>
@@ -251,14 +230,13 @@ export function AlignmentSection({
       ) : alignDraft === null && manual !== null ? (
         <div className="draftbox">
           <div className="sec-head">
-            Move / rotate part
-            <InfoDot title="Move / rotate part">
+            數值平移／旋轉
+            <InfoDot title="數值平移／旋轉">
               <p>
-                How far to move the part ({len.word()}) and how far to turn it (°) along the global axes.
+                沿全域座標軸輸入平移距離 ({len.word()}) 與旋轉角度 (°)。
               </p>
               <p>
-                It turns about the zero point first — about X, then Y, then Z — and moves after
-                that, so a rotation and an offset entered together behave the same way every time.
+                系統會先繞原點依序旋轉 X、Y、Z，再執行平移。
               </p>
             </InfoDot>
           </div>
@@ -297,11 +275,11 @@ export function AlignmentSection({
               setManual(null)
             }}
           >
-            Move part
+            套用移動
           </button>
           <div className="toolrow">
             <button data-test="cancel-manual" onClick={() => setManual(null)}>
-              Cancel
+              取消
             </button>
           </div>
         </div>
@@ -313,7 +291,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={onAutoAlign}
           >
-            Auto-align
+            自動對齊
           </button>
           <button
             className="block"
@@ -321,7 +299,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={onStartAlignment}
           >
-            Align part
+            3-2-1 基準對齊
           </button>
           <button
             className="block"
@@ -329,7 +307,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={() => setManual([NaN, NaN, NaN, NaN, NaN, NaN])}
           >
-            Move / rotate by numbers
+            數值平移／旋轉
           </button>
           <button
             className="block"
@@ -340,20 +318,20 @@ export function AlignmentSection({
               startScale()
             }}
           >
-            Scale part
+            縮放零件比例
           </button>
           {noSize && (
             <p className="hint" data-test="scale-size-note">
               {noSize.why === 'meshroom'
-                ? 'This looks like Meshroom’s output: photogrammetry gives a part no true size. '
-                : `This scan is ${len.fmt(2 * modelSize, 3)} across — ${noSize.why === 'small' ? 'small' : 'large'} for a part, so its units are likely off. `}
-              Scale it from a length measured on the real part.
+                ? '此檔案疑似來自攝影測量（Meshroom），可能不含真實物理尺寸。'
+                : `此掃描件跨距為 ${len.fmt(2 * modelSize, 3)}，尺寸偏${noSize.why === 'small' ? '小' : '大'}，單位可能不正確。`}
+              請使用實測長度進行比例校正。
             </p>
           )}
           {scanScale && (
             <p className="hint" data-test="scale-record">
-              Scaled ×{+scanScale.factor.toPrecision(6)}
-              {scanScale.references.length > 0 && ` from ${scanScale.references.map((r) => r.label).join(', ')}`}.
+              已縮放 ×{+scanScale.factor.toPrecision(6)}
+              {scanScale.references.length > 0 && `（依據：${scanScale.references.map((r) => r.label).join('、')}）`}。
             </p>
           )}
           {appliedAlignment !== null && (
@@ -363,40 +341,26 @@ export function AlignmentSection({
               disabled={busy}
               onClick={onResetAlignment}
             >
-              Reset alignment
+              重置對齊
             </button>
           )}
         </>
       ) : (
         <div className="draftbox">
           <div className="sec-head">
-            Align part
-            <InfoDot title="Align part">
+            3-2-1 基準對齊
+            <InfoDot title="3-2-1 基準對齊">
               <p>
-                Three steps, and only the first is required. The coordinate planes in the viewport
-                are where the part is going; it moves live with every choice, and nothing is
-                applied until <b>Confirm alignment</b> is pressed.
+                共三個步驟，僅第一步為必填。調整過程會在 3D 視窗即時預覽，按下<b>確認對齊</b>後才會套用。
               </p>
               <p>
-                <b>1 · Set on a plane</b> — use a measured plane or cylinder, or pick 3 points
-                on one face of the part. Then say which side of the part that face is: the
-                bottom lands on the floor plane, a front lands on the front plane, and so on.
+                <b>1 · 基準平面</b> — 選用已量測的平面或圓柱，或在零件表面點選 3 點，並指定該面朝向。
               </p>
               <p>
-                <b>2 · Align with an axis</b> — use a measured plane or cylinder (its normal or
-                its axis is the direction), or pick 2 points along an edge, and say which way
-                that direction should run, so the part cannot spin on the plane. An element
-                averages thousands of scan points where a pick is one spot of noise, so fit the
-                face or the bore first when the direction has to hold. Picked, the edge runs
-                from your 1st point to your 2nd.
+                <b>2 · 基準方向</b> — 選用平面、圓柱或在邊緣點選 2 點，固定零件在平面上的旋轉角度。
               </p>
               <p>
-                <b>3 · Move to zero point</b> — pick the corner or feature that becomes X0 Y0 Z0.
-                A zero point on its own works too, if all you want is to move the origin.
-              </p>
-              <p>
-                Whatever a step already fixes it also zeroes — a face set on the floor sits at
-                height 0 — and the first alignment centres the part on whatever is still free.
+                <b>3 · 移動原點</b> — 指定設為 X0 Y0 Z0 的角點或特徵。
               </p>
             </InfoDot>
           </div>
@@ -405,9 +369,9 @@ export function AlignmentSection({
               {alignDraft.proposal}
             </p>
           )}
-          <StepHead n={1} text="Set on a plane" />
+          <StepHead n={1} text="設定基準平面" />
           <AlignSelect
-            label="Face"
+            label="基準面"
             roles={['plane', 'axis']}
             value={alignDraft.primary}
             picks={alignDraft.primaryPicks.length}
@@ -419,7 +383,7 @@ export function AlignmentSection({
             onPick={() => beginAlignmentPick('primary')}
           />
           <label className="field">
-            <span>It is the part’s</span>
+            <span>該面為零件的</span>
             <select
               data-test="align-primary-axis"
               value={alignDraft.primaryAxis}
@@ -432,9 +396,9 @@ export function AlignmentSection({
               ))}
             </select>
           </label>
-          <StepHead n={2} text="Align with an axis" optional />
+          <StepHead n={2} text="對齊方向軸" optional />
           <AlignSelect
-            label="Direction"
+            label="方向基準"
             roles={['plane', 'axis']}
             value={alignDraft.secondary}
             picks={alignDraft.secondaryPicks.length}
@@ -447,7 +411,7 @@ export function AlignmentSection({
           />
           {(alignDraft.secondary !== null || alignDraft.secondaryPicks.length > 0) && (
             <label className="field">
-              <span>It runs</span>
+              <span>指向方向</span>
               <select
                 data-test="align-secondary-axis"
                 value={alignDraft.secondaryAxis}
@@ -463,9 +427,9 @@ export function AlignmentSection({
               </select>
             </label>
           )}
-          <StepHead n={3} text="Move to zero point" optional />
+          <StepHead n={3} text="移動至原點" optional />
           <AlignSelect
-            label="Zero point"
+            label="原點位置"
             roles={['point']}
             value={alignDraft.origin}
             picks={alignDraft.originPicks.length}
@@ -490,10 +454,10 @@ export function AlignmentSection({
             className="block"
             data-test="align-symmetry"
             disabled={busy || alignDraft.pickSlot !== null}
-            title="Find the part’s mirror plane on the scan — or use a symmetry plane already measured — and settle this pose on it: the axis nearest its normal turned onto it, the zero point put on it. With nothing set up yet, Auto-align’s pose is the start. Nothing is applied until Confirm alignment is pressed"
+            title="搜尋掃描件的對稱平面並將其對齊至最接近的座標平面與原點"
             onClick={onAlignSymmetry}
           >
-            Use symmetry
+            套用對稱面
           </button>
           <button
             className="primary block"
@@ -502,7 +466,7 @@ export function AlignmentSection({
             disabled={!alignReady || busy}
             onClick={() => alignReady && onApplyAlignment(alignReady.rigid)}
           >
-            Confirm alignment
+            確認對齊
           </button>
           <div className="toolrow">
             {alignDraft.pickSlot !== null && (
@@ -511,11 +475,11 @@ export function AlignmentSection({
                 disabled={alignSlotPicks(alignDraft, alignDraft.pickSlot).length === 0}
                 onClick={undoAlignmentPick}
               >
-                Undo point
+                復原上一點
               </button>
             )}
             <button data-test="cancel-alignment" onClick={cancelAlignment}>
-              Cancel
+              取消
             </button>
           </div>
         </div>

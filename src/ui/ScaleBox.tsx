@@ -72,39 +72,31 @@ export function ScaleBox({
   return (
     <div className="draftbox" data-test="scale-box">
       <div className="sec-head">
-        Scale part
-        <InfoDot title="Scale part">
+        縮放零件比例
+        <InfoDot title="縮放零件比例">
           <p>
-            Makes the scan its true size. A photogrammetry scan — from Meshroom, say — is right in shape
-            but has no size of its own: it comes out in whatever units the program chose.
+            將掃描件還原為真實尺寸。攝影測量（如 Meshroom）產出的模型形狀正確但沒有實際單位，可透過此功能校正。
           </p>
           <p>
-            Measure a length on the scan as usual — two planes and the distance between them, a bore’s
-            diameter, two balls’ centres — then pick it here and type how long it really is, from
-            calipers on the real part. Several lengths are averaged, the longer ones counting more,
-            and each says how far it is off the rest, so a bad one shows.
+            先在掃描件上量測一段長度（例如兩平面間距、孔徑或兩球心距），在此選取後輸入游標卡尺實測的真實長度。若輸入多組長度，系統會依長度加權平均並顯示各組偏差。
           </p>
           <p>
-            The best lengths are long and run between centres — hole to hole, ball to ball: a centre
-            stays put when the scanned surface sits a little proud or sunk, which photogrammetry
-            surfaces do. A fitted element averages thousands of points; two clicked points are
-            quick but each is one spot of noise.
+            建議選用較長且為中心對中心（如孔心距、球心距）的尺寸，擬合特徵比單純點擊兩點更能抑制表面雜訊。
           </p>
           <p>
-            The part is scaled about its zero point. Elements, dimensions and sections scale with
-            it; the fit to a reference part is made again. Scale before modelling on the scan.
+            零件會以原點為中心縮放，所有量測元素、尺寸與剖面也會同步縮放。建議在建模前先完成縮放校正。
           </p>
         </InfoDot>
       </div>
       <label className="field">
-        <span>From</span>
+        <span>依據來源</span>
         <select
           data-test="scale-mode"
           value={draft.mode}
           onChange={(e) => setDraft({ mode: e.target.value as 'reference' | 'factor', pickRow: null })}
         >
-          <option value="reference">Measured lengths</option>
-          <option value="factor">A factor</option>
+          <option value="reference">依實測長度</option>
+          <option value="factor">輸入縮放倍率</option>
         </select>
       </label>
 
@@ -112,8 +104,7 @@ export function ScaleBox({
         <>
           {dims.length === 0 && diameters.length === 0 && (
             <p className="hint" data-test="scale-nothing">
-              No length is measured yet. Measure one — two planes and a distance, a cylinder’s diameter —
-              or click two points on the scan.
+              尚未量測任何長度。請先量測一段距離（兩平面距離或圓柱直徑），或直接在掃描件上點擊兩點。
             </p>
           )}
           {draft.refs.map((ref, i) => {
@@ -123,11 +114,11 @@ export function ScaleBox({
             return (
               <div className="dro" key={i} data-test={`scale-ref-${i}`}>
                 <label className="field">
-                  <span>Length {draft.refs.length > 1 ? i + 1 : ''}</span>
+                  <span>長度{draft.refs.length > 1 ? ` ${i + 1}` : ''}</span>
                   <select data-test={`scale-ref-${i}-what`} value={valueOf(ref)} onChange={(e) => choose(i, e.target.value)}>
-                    <option value="">Select…</option>
+                    <option value="">請選擇...</option>
                     {dims.length > 0 && (
-                      <optgroup label="Dimensions">
+                      <optgroup label="已量測尺寸">
                         {dims.map((d) => (
                           <option key={d.id} value={`d:${d.id}`}>
                             {d.name}
@@ -136,7 +127,7 @@ export function ScaleBox({
                       </optgroup>
                     )}
                     {diameters.length > 0 && (
-                      <optgroup label="Diameters">
+                      <optgroup label="特徵直徑">
                         {diameters.map((e) => (
                           <option key={e.id} value={`e:${e.id}`}>
                             {e.name} Ø
@@ -144,7 +135,7 @@ export function ScaleBox({
                         ))}
                       </optgroup>
                     )}
-                    <option value="points">Two points on the scan</option>
+                    <option value="points">在掃描件上點擊兩點</option>
                   </select>
                 </label>
                 {ref.kind === 'points' && (
@@ -154,12 +145,12 @@ export function ScaleBox({
                       className={picking ? 'on' : ''}
                       onClick={() => setDraft({ pickRow: picking ? null : i, refs: draft.refs.map((r, j) => (j === i && r.kind === 'points' && !picking ? { ...r, points: [] } : r)) })}
                     >
-                      {picking ? `Picking — ${ref.points.length} / 2 on the scan…` : ref.points.length === 2 ? 'Pick again' : 'Pick 2 points'}
+                      {picking ? `選取中 — 已選取 ${ref.points.length} / 2 點...` : ref.points.length === 2 ? '重新選取兩點' : '選取 2 點'}
                     </button>
                   </div>
                 )}
                 <label className="field">
-                  <span>True length ({len.word()})</span>
+                  <span>實際真實長度 ({len.word()})</span>
                   <input
                     type="number"
                     step="any"
@@ -171,9 +162,9 @@ export function ScaleBox({
                 </label>
                 {Number.isFinite(m.measured) && (
                   <div className="dro-note" data-test={`scale-ref-${i}-reading`}>
-                    On the scan {len.fmt(m.measured, 4)}
-                    {weighed && ` — asks for ${factorText(weighed.factor)}`}
-                    {weighed && read.combined!.references.length > 1 && `, ${pctText(weighed.off)} off the average`}
+                    掃描件量測值 {len.fmt(m.measured, 4)}
+                    {weighed && ` — 需縮放 ${factorText(weighed.factor)}`}
+                    {weighed && read.combined!.references.length > 1 && `，偏離平均值 ${pctText(weighed.off)}`}
                   </div>
                 )}
                 {draft.refs.length > 1 && (
@@ -182,7 +173,7 @@ export function ScaleBox({
                       data-test={`scale-ref-${i}-remove`}
                       onClick={() => setDraft({ refs: draft.refs.filter((_, j) => j !== i), pickRow: null })}
                     >
-                      Remove
+                      移除
                     </button>
                   </div>
                 )}
@@ -191,21 +182,20 @@ export function ScaleBox({
           })}
           <div className="toolrow">
             <button data-test="scale-add-ref" onClick={() => setDraft({ refs: [...draft.refs, freshScaleRef('dimension')] })}>
-              + Another length
+              + 新增另一組長度
             </button>
           </div>
           {read.problem && <p className="hint">{read.problem}</p>}
           {read.combined && read.combined.references.length > 1 && read.combined.spread > 0.01 && (
             <p className="alarmtext" data-test="scale-spread">
-              The lengths disagree by up to {(read.combined.spread * 100).toFixed(1)} % — check the one furthest off:
-              a fit running onto a chamfer, a typo, or a length taken across a different feature.
+              各組長度推算倍率差異高達 {(read.combined.spread * 100).toFixed(1)} % — 請檢查偏差最大的一組，確認是否輸入錯誤或擬合到倒角區域。
             </p>
           )}
         </>
       ) : (
         <>
           <label className="field">
-            <span>Factor</span>
+            <span>縮放倍率</span>
             <input
               type="number"
               step="any"
@@ -218,7 +208,7 @@ export function ScaleBox({
           {off && off.guesses.length > 0 && (
             <div className="toolrow">
               {off.guesses.map((g) => (
-                <button key={g.factor} data-test={`scale-guess-${g.factor}`} title={`The file was in ${g.word}`} onClick={() => setDraft({ factor: g.factor })}>
+                <button key={g.factor} data-test={`scale-guess-${g.factor}`} title={`檔案原單位為 ${g.word}`} onClick={() => setDraft({ factor: g.factor })}>
                   {factorText(g.factor)} ({g.word})
                 </button>
               ))}
@@ -229,7 +219,7 @@ export function ScaleBox({
 
       {ready && (
         <p className="hint" data-test="scale-result">
-          {factorText(factor)} — the part {len.fmt(across, 3)} across now, {len.fmt(across * factor, 3)} after.
+          {factorText(factor)} — 零件目前跨距 {len.fmt(across, 3)}，縮放後為 {len.fmt(across * factor, 3)}。
         </p>
       )}
       {refusal && (
@@ -244,11 +234,11 @@ export function ScaleBox({
         disabled={!ready || busy || refusal !== null}
         onClick={() => onApply(factor, draft.mode === 'factor' ? [] : read.references)}
       >
-        Scale part
+        縮放零件比例
       </button>
       <div className="toolrow">
         <button data-test="cancel-scale" onClick={cancel}>
-          Cancel
+          取消
         </button>
       </div>
     </div>

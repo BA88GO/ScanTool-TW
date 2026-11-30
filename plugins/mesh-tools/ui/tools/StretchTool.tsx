@@ -53,40 +53,25 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
   const outOfRound = setup && report ? featuresCut(elements, setup.settings.origin, setup.settings.dir, at, m.stretchAmount < 0 ? at - m.stretchAmount : at) : []
   const reachBefore = report ? report.extent.max - report.extent.min : null
   const reachAfter = report ? report.newExtent.max - report.newExtent.min : null
-  const one = outOfRound.length === 1
 
   return (
     <div className="group" data-test="stretch-tool">
       <div className="sec-head">
-        Stretch
-        <InfoDot title="Stretching the scan">
+        局部拉伸
+        <InfoDot title="局部拉伸">
           <p>
-            The part cut across a direction at one place, everything past the cut moved out, and the
-            cut’s own cross-section extruded across the gap: a spacer lengthened without widening its
-            ends, two holes moved apart without changing their size. A negative amount takes a slab
-            that thick out past the cut instead, and closes the part up again.
+            沿指定方向於切面位置切開零件並向外推移，自動以截面拉伸填補間隙（例如拉長墊塊或拉開兩孔距而不改變孔徑）；輸入負值則切除對應厚度的區段並縮短零件。
           </p>
           <p>
-            Pick what to stretch <b>along</b> — a coordinate axis, after a datum alignment the
-            datum’s, or an element with a direction, such as a cylinder’s axis — and where to cut:
-            it starts through the middle of the part, outlined on it; click the part, or drag one
-            of the arrows on the cut, to move it. Type how much to put in under <b>Extend by</b>.
-            Cut where the cross-section does not change, clear of the features that must keep their
-            size: a hole the cut goes through becomes a slot, and the panel names those it knows of.
-          </p>
-          <p>
-            Where the part past the cut falls into more than one piece — the legs of a U cut across
-            — <b>Only the piece clicked</b> moves only the one you click, and leaves the others. The part is shown as
-            the stretch will leave it, the section put in tinted. A closed part stays closed. The
-            stretch is made on the edited copy; <b>Ctrl+Z</b> puts it back.
+            點擊零件或拖曳切面箭頭可調整切割位置，再於<b>延伸量</b>輸入拉長或縮短的距離。請避開圓孔等不應變形的特徵。
           </p>
         </InfoDot>
       </div>
 
       <label className="field">
-        <span>Along</span>
+        <span>拉伸方向</span>
         <select data-test="stretch-ref" value={String(m.stretchRef)} disabled={busy} onChange={(e) => m.setStretchRef(parseRef(e.target.value))}>
-          <optgroup label="Coordinate axes">
+          <optgroup label="座標軸">
             {WORLD_AXES.map((a) => (
               <option key={a} value={a}>
                 {a.toUpperCase()}
@@ -94,7 +79,7 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
             ))}
           </optgroup>
           {options.length > 0 && (
-            <optgroup label="Elements">
+            <optgroup label="量測元素">
               {options.map((el) => (
                 <option key={el.id} value={el.id}>
                   {el.name}
@@ -103,13 +88,13 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
             </optgroup>
           )}
           {!isWorldAxis(m.stretchRef) && !options.some((el) => el.id === m.stretchRef) && (
-            <option value={String(m.stretchRef)}>(deleted element)</option>
+            <option value={String(m.stretchRef)}>（原元素已刪除）</option>
           )}
         </select>
       </label>
 
       <NumberField
-        label="Extend by"
+        label="延伸量"
         testId="stretch-amount"
         value={m.stretchAmount}
         step={0.1}
@@ -117,30 +102,30 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
         kind="length"
         disabled={busy}
         onCommit={m.setStretchAmount}
-        hint="How far everything past the cut moves out — the length of the section put in. Negative takes a slab that thick out past the cut."
+        hint="切割面以外區域向外推移的距離（輸入負值則切除對應厚度並縮短零件）。"
       />
 
       {pieces && (
         <label className="checkrow" data-test="stretch-piece">
           <input type="checkbox" checked={piece} disabled={busy} onChange={(e) => m.setStretchScope(e.target.checked ? 'piece' : 'all')} />
-          <span>Only the piece clicked</span>
+          <span>僅拉伸點選的分枝區段</span>
         </label>
       )}
       {waiting && (
         <p className="hint" data-test="stretch-pick-hint">
-          Click the piece to stretch on the part, where it is to be cut.
+          請在零件上點擊要拉伸的分枝區段位置。
         </p>
       )}
 
       {report && axisName && (
         <div className="kv" data-test="stretch-cut">
-          <span className="name">Cut at {axisName}</span>
+          <span className="name">切面位置（{axisName}）</span>
           <b>{len.fmt(at, 2)}</b>
         </div>
       )}
       {report && axisName && reachBefore !== null && reachAfter !== null && (
         <div className="kv" data-test="stretch-reach">
-          <span className="name">Part along {axisName}</span>
+          <span className="name">沿 {axisName} 總長</span>
           <b>
             {len.fmt(reachBefore, 2)} → {len.fmt(reachAfter, 2)}
           </b>
@@ -148,8 +133,7 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
       )}
       {outOfRound.length > 0 && (
         <p className="warnnote" data-test="stretch-features">
-          The {m.stretchAmount < 0 ? 'slab taken out reaches into' : 'cut goes through'} {outOfRound.join(', ')}: {one ? 'it turns' : 'they turn'} out
-          of round. Cut clear of {one ? 'it' : 'them'} to keep {one ? 'its' : 'their'} size.
+          {m.stretchAmount < 0 ? '切除區段經過' : '切面穿過'} {outOfRound.join('、')}：會導致特徵失圓變形，建議避開以維持原始尺寸。
         </p>
       )}
       {m.stretchError && (
@@ -168,15 +152,15 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
         {m.editing ? (
           <>
             <span className="spinner" />
-            Stretching…
+            拉伸中...
           </>
         ) : (
-          'Stretch'
+          '套用局部拉伸'
         )}
       </button>
       {ready && report && m.stretchAmount === 0 && !waiting && (
         <p className="hint" data-test="stretch-hint">
-          The cut is outlined on the part. Click the part, or drag an arrow on the cut, to move it — then type how much to put in.
+          切面已標示於零件上。點擊零件或拖曳切面箭頭調整位置，再輸入延伸量。
         </p>
       )}
     </div>

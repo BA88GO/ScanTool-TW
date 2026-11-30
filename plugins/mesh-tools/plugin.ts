@@ -27,7 +27,8 @@ const plugin: ScanRulerPlugin = {
     label: 'Mesh Tools',
     title: 'Clean the scan up — islands, holes, scatter — expand, shrink or hollow it, and reduce it to a light mesh for CAD held within a tolerance you set',
     icon: 'wsMesh',
-    order: 20,
+    // 負值排在核心分頁之前，使「網格工具」位於最左側第一個位置（先降面清理，再量測對齊／剖面／逆向）
+    order: -10,
     // Two steps deep: the app's own, the scan, then a reduction — walked
     // only while Reduce mesh is the tool in hand.
     useHintStep() {

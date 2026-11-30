@@ -64,61 +64,103 @@
 }
 
 :root {
-  --chassis: #e7e6e1; /* instrument housing */
-  --panel: #fcfcfa; /* faceplates */
-  --well: #efeee9; /* recessed inputs */
-  --well-deep: #e2e1db;
-  --line: #cfcec7; /* panel seams */
-  --line-strong: #b5b4ad;
-  --ink: #26282a;
-  --dim: #75787b;
-  --faint: #9a9d9f;
-  --accent: #1877c0; /* CNC Kitchen brand blue */
-  --accent-d: #12629f;
-  --accent-soft: #d9e8f5;
-  --green: #2e7d46; /* status lamp */
-  --red: #b3361c;
-  --amber: #c97b10;
-  --strip: #26282a; /* machine status strip */
-  --stage: #dedcd6; /* the viewport behind the parts — viewThemes.ts carries the same figure */
-  --glass: 252, 252, 250; /* the faceplate as an rgb triple, for the translucent chips over the stage */
+  /* Shapr3D 風格雙主題色票（淺色模式 Light，預設） */
+  --shapr-blue: #1E6BFF; /* 選取／啟用狀態色（Shapr3D 幾何藍） */
+  --shapr-cta: #6366F1; /* 主 CTA 按鈕底色（Shapr3D 紫藍色） */
+  --shapr-cta-fg: #FFFFFF;
+  --shapr-cta-hover: #4F46E5;
+  --brand-accent: var(--shapr-blue);
+  --topbar-bg: #FFFFFF;
+  --topbar-border: #E5E7EB;
+  --floating-bg: rgba(255, 255, 255, 0.92);
+  --floating-border: rgba(0, 0, 0, 0.06);
+  --floating-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --chassis: #F2F3F5;
+  --panel: #FFFFFF;
+  --well: #F7F8FA;
+  --well-deep: #EBEDF0;
+  --line: #E5E7EB;
+  --line-strong: #D1D5DB;
+  --ink: #18181B;
+  --dim: #6B7280;
+  --faint: #9CA3AF;
+  --accent: var(--shapr-blue);
+  --accent-d: #1557D6;
+  --accent-soft: rgba(30, 107, 255, 0.10);
+  --btn-primary-bg: var(--shapr-cta);
+  --btn-primary-fg: var(--shapr-cta-fg);
+  --btn-primary-hover: var(--shapr-cta-hover);
+  --btn-secondary-bg: #FFFFFF;
+  --btn-secondary-border: #E5E7EB;
+  --green: #059669;
+  --red: #DC2626;
+  --amber: #D97706;
+  --strip: #18181B;
+  --stage: #F2F3F5; /* 3D 視口底色（對應 viewThemes.ts STAGE_LIGHT） */
+  --stage-grid: #E2E4E8; /* 空間網格線色（對應 viewThemes.ts STAGE_GRID_LIGHT） */
+  --stage-bg: #F2F3F5;
+  --glass: 255, 255, 255;
+  --ed-bg: rgba(255, 255, 255, 0.96);
+  --ed-surface: #FFFFFF;
+  --ed-canvas: #F7F8FA;
+  --ed-border: #E5E7EB;
+  --ed-ink: #18181B;
+  --ed-dim: #6B7280;
+  --ed-btn-bg: #FFFFFF;
+  --ed-btn-hover: #F2F3F5;
   --ui: 'Barlow', 'Segoe UI', system-ui, sans-serif;
   --cond: 'Barlow Semi Condensed', var(--ui);
   --mono: 'B612 Mono', Consolas, 'Cascadia Mono', monospace;
-  --r: 3px;
-  --inset: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  --r: 6px;
+  --inset: inset 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
-/* The dark instrument: the same chassis with the lights off. Keyed on the
-   attribute the preference store writes to the root (see prefsStore.ts), which
-   index.html sets before the first paint so a dark chassis never flashes
-   light. Every colour token the light theme defines is redefined here — a
-   colour with a definition in only one theme is a colour that is wrong in the
-   other. The status strip was dark already and only goes a shade further.
-   Nothing that carries a reading changes with the chassis: the element tints,
-   the deviation and thickness ramps and the axis colours are the same on
-   both. `color-scheme` is what turns the native parts — the dropdown lists,
-   the scrollbars — dark with it. */
+/* Shapr3D 風格深色主題（Dark）— 透過 html[data-theme='dark'] 切換 */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --chassis: #1b1d20;
-  --panel: #25282c;
-  --well: #1e2124;
-  --well-deep: #17191c;
-  --line: #383c41;
-  --line-strong: #4b5057;
-  --ink: #e4e6e8;
-  --dim: #a0a4a8;
-  --faint: #767a7f;
-  --accent: #3f93d6;
-  --accent-d: #62aae4;
-  --accent-soft: #223c55;
-  --green: #4fb26e;
-  --red: #e26b4f;
-  --amber: #e2a43b;
-  --strip: #121416;
-  --stage: #2e3135;
-  --glass: 37, 40, 44;
+  --shapr-blue: #2E7BFF;
+  --shapr-cta: #B4B7FF;
+  --shapr-cta-fg: #18181B;
+  --shapr-cta-hover: #C7C9FF;
+  --brand-accent: var(--shapr-blue);
+  --topbar-bg: #232427;
+  --topbar-border: #323438;
+  --floating-bg: rgba(42, 43, 46, 0.92);
+  --floating-border: rgba(255, 255, 255, 0.08);
+  --floating-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --chassis: #1B1C1E;
+  --panel: #232427;
+  --well: #1F2023;
+  --well-deep: #17181A;
+  --line: #323438;
+  --line-strong: #43464C;
+  --ink: #F3F4F6;
+  --dim: #9CA3AF;
+  --faint: #6B7280;
+  --accent: var(--shapr-blue);
+  --accent-d: #5C98FF;
+  --accent-soft: rgba(46, 123, 255, 0.18);
+  --btn-primary-bg: var(--shapr-cta);
+  --btn-primary-fg: var(--shapr-cta-fg);
+  --btn-primary-hover: var(--shapr-cta-hover);
+  --btn-secondary-bg: #2A2B2E;
+  --btn-secondary-border: #383A3F;
+  --green: #10B981;
+  --red: #EF4444;
+  --amber: #F59E0B;
+  --strip: #141517;
+  --stage: #1B1C1E; /* 3D 視口底色（對應 viewThemes.ts STAGE_DARK） */
+  --stage-grid: #2A2C30; /* 空間網格線色（對應 viewThemes.ts STAGE_GRID_DARK） */
+  --stage-bg: #1B1C1E;
+  --glass: 42, 43, 46;
+  --ed-bg: rgba(42, 43, 46, 0.96);
+  --ed-surface: #232427;
+  --ed-canvas: #18191B;
+  --ed-border: #323438;
+  --ed-ink: #F3F4F6;
+  --ed-dim: #9CA3AF;
+  --ed-btn-bg: #2A2B2E;
+  --ed-btn-hover: #33353A;
   --inset: inset 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
@@ -254,6 +296,12 @@ body {
   min-height: 0;
 }
 
+/* 僅在「前處理精靈」模式啟用相對定位容器供左側懸浮精靈卡片覆蓋於滿版 3D 畫布上；
+   切至「進階後處理」時完全還原原版 ScanRuler 的側邊欄＋畫布 Flex 排版。 */
+.mid.wizard-mode {
+  position: relative;
+}
+
 .grow {
   flex: 1;
 }
@@ -265,20 +313,24 @@ body {
 /* ---------------- top bar ---------------- */
 
 .top {
-  height: 52px;
+  height: 42px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 0 12px;
-  background: var(--chassis);
-  border-bottom: 1px solid var(--line);
+  background: var(--topbar-bg);
+  border-bottom: 1px solid var(--topbar-border);
   flex: none;
-  /* Once everything that can shrink has, the row scrolls sideways rather
-     than running off the window — on a phone the keys at its end are
-     otherwise out of reach. */
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+}
+
+.top-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .top::-webkit-scrollbar {
@@ -662,6 +714,72 @@ button.block {
    the narrow layouts drop their words. */
 .top button.withicon {
   gap: 5px;
+}
+
+/* 雙階段作業模式切換（前處理精靈 / 進階後處理）：Shapr3D 極簡分節切換 */
+.stage-switch {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.stage-switch button {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+  padding: 4px 10px;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.stage-switch button + button {
+  border-left: none;
+}
+
+.stage-switch button:hover:not(:disabled):not(.on) {
+  color: var(--ink);
+  background: var(--well-deep);
+}
+
+.stage-switch button.on {
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+/* Shapr3D 標誌紫藍色主 CTA 按鈕（頂部欄右側 匯出／關於） */
+.top button.shapr-cta-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--shapr-cta);
+  color: var(--shapr-cta-fg);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.top button.shapr-cta-btn:hover:not(:disabled) {
+  background: var(--shapr-cta-hover);
+}
+
+.top button.shapr-cta-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 /* The top bar is one row that never wraps. What it holds varies — the
@@ -1769,12 +1887,13 @@ button.x:disabled {
   position: relative;
   min-width: 0;
   overflow: hidden;
-  background: var(--stage);
+  background: var(--stage-bg, var(--stage));
 }
 
 .viewport {
   position: absolute;
   inset: 0;
+  background: var(--stage-bg, var(--stage));
 }
 
 /* The viewport owns every gesture that lands on it. Left to itself a touch
@@ -4548,4 +4667,2556 @@ button.x:disabled {
 .ctx-menu button:disabled {
   color: var(--faint);
   cursor: default;
+}
+
+/* ---------------- 四步前處理精靈懸浮圓角卡片（NoviceWizard） ---------------- */
+
+.mid.wizard-mode .wizard {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  width: 288px;
+  min-width: 288px;
+  background: var(--floating-bg);
+  border: 1px solid var(--floating-border);
+  border-radius: 12px;
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.wizard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.wizard-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.wizard-title b {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.wizard-title span {
+  font-family: var(--cond);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+
+.wizard-collapse {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--dim);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  flex: none;
+}
+
+.wizard-collapse:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--shapr-blue);
+}
+
+.wizard-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 收合狀態：左上角 44px 垂直懸浮圓角圖示膠囊列（步驟 1～4） */
+.mid.wizard-mode .wizard-rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 15;
+  width: 44px;
+  min-width: 44px;
+  padding: 6px;
+  background: var(--floating-bg);
+  border: 1px solid var(--floating-border);
+  border-radius: 12px;
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.wizard-rail-step {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.wizard-rail-step:hover {
+  background: var(--accent-soft);
+  color: var(--shapr-blue);
+  border-color: transparent;
+}
+
+.wizard-rail-step.done {
+  color: var(--green);
+}
+
+.wizard-rail-step.warn {
+  color: var(--amber);
+}
+
+.wizard-rail-num {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+/* 懸浮精靈卡片展開／收合時，自動避開左下角 ViewBar，確保 3D 畫布仍為 100% 滿版（僅限前處理精靈模式） */
+.mid.wizard-mode:has(.wizard) .stagecorner {
+  left: 312px;
+  max-width: calc(100% - 324px);
+}
+
+.mid.wizard-mode:has(.wizard-rail) .stagecorner {
+  left: 68px;
+  max-width: calc(100% - 80px);
+}
+
+.wstep {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--r);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wstep.done {
+  border-left-color: var(--green);
+}
+
+.wstep-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wstep-num {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r);
+  background: var(--well-deep);
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.wstep.done .wstep-num {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.wstep-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+}
+
+.wstep-tag {
+  font-family: var(--cond);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  flex: none;
+}
+
+.wstep-tag.ok {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.wstep-tag.warn {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.wizard-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--inset);
+}
+
+.wizard-stat-label {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.wizard-stat b {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.wizard-stat b.warn {
+  color: var(--amber);
+}
+
+.wizard-alert {
+  padding: 8px;
+  background: var(--well);
+  border: 1px solid var(--amber);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wizard-alert p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.wizard-pickbox {
+  padding: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wizard-pickbox p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.wizard-task {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+.wizard-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.wizard-field input {
+  width: 92px;
+  flex: none;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.wizard-slicebox {
+  padding: 8px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-subbtn {
+  font-size: 12px;
+}
+
+.wizard-active-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.wizard-active-sec b {
+  color: var(--ink);
+}
+
+.wizard-linkbtn {
+  padding: 2px 7px;
+  font-size: 11px;
+  flex: none;
+}
+
+.wizard-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.wizard-msg {
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: var(--r);
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+.wizard-msg.ok {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.wizard-msg.err {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+/* ---- 步驟 3 多剖面 Z 滑桿與管理清單 ---- */
+
+.wizard-slice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.wizard-zrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wizard-zslider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.wizard-znum {
+  width: 74px;
+  flex: none;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.wizard-zbounds {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.wizard-seclist-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.wizard-seclist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.wizard-seclist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wizard-secrow {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 6px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wizard-secrow.active {
+  border-color: var(--line-strong);
+}
+
+.wizard-secrow.muted {
+  opacity: 0.62;
+}
+
+.wizard-secrow-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wizard-sec-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.wizard-sec-check input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.wizard-sec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.wizard-sec-name {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wizard-sec-tag {
+  font-family: var(--cond);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: var(--r);
+  border: 1px solid var(--green);
+  color: var(--green);
+  flex: none;
+}
+
+.wizard-secrow-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.wizard-sec-layer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+
+.wizard-secrow-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+}
+
+.wizard-mini-btn {
+  padding: 3px 5px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.wizard-mini-btn.accent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wizard-mini-btn.accent:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.wizard-mini-btn.danger:hover:not(:disabled) {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+/* 步驟 4 下方「需要進階後處理？」精簡快捷入口 */
+.wizard-postproc {
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-postproc-head {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+.wizard-postproc-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wizard-postproc-btn {
+  width: 100%;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  text-align: left;
+  background: var(--well);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wizard-postproc-btn::after {
+  content: '->';
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.wizard-postproc-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--panel);
+}
+
+.wizard-postproc-btn:hover:not(:disabled)::after {
+  color: var(--accent);
+}
+
+/* ---------------- 2D 剖面細修畫布（SectionEditorModal） ---------------- */
+
+.sec-ed-back {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 10, 13, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(2px);
+}
+
+.sec-ed-modal {
+  width: 90vw;
+  height: 88vh;
+  min-width: 900px;
+  min-height: 540px;
+  max-width: 1720px;
+  max-height: 1080px;
+  background: #14171b;
+  color: #e2e8f0;
+  border: 1px solid #2e3640;
+  border-radius: var(--r);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sec-ed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #1a1f25;
+  border-bottom: 1px solid #2b333d;
+  flex: none;
+}
+
+.sec-ed-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sec-ed-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f1f5f9;
+}
+
+.sec-ed-badge {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  background: #0f1317;
+  border: 1px solid #334155;
+  border-radius: var(--r);
+  color: #f8fafc;
+}
+
+.sec-ed-layer {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+}
+
+.sec-ed-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.sec-ed-head-actions button {
+  background: #232a32;
+  color: #e2e8f0;
+  border: 1px solid #35404d;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.sec-ed-head-actions button:hover:not(:disabled) {
+  background: #2c3540;
+  border-color: #4b596a;
+}
+
+.sec-ed-head-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sec-ed-head-actions button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.sec-ed-vdiv {
+  width: 1px;
+  height: 18px;
+  background: #334155;
+  margin: 0 2px;
+}
+
+.sec-ed-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sec-ed-tools {
+  width: 228px;
+  min-width: 228px;
+  background: #171b20;
+  border-right: 1px solid #2b333d;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: none;
+}
+
+.sec-ed-tooltabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-bottom: 1px solid #2b333d;
+  flex: none;
+}
+
+.sec-ed-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  background: #1d232a;
+  color: #cbd5e1;
+  border: 1px solid #2b3440;
+  border-radius: var(--r);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.sec-ed-tab:hover {
+  background: #252d36;
+  color: #f8fafc;
+}
+
+.sec-ed-tab.active {
+  background: #24303c;
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.sec-ed-tab-idx {
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  background: #101418;
+  border: 1px solid #354150;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.sec-ed-tab.active .sec-ed-tab-idx {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sec-ed-pill {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+}
+
+.sec-ed-pill.warn {
+  color: #f59e0b;
+}
+
+.sec-ed-toolpanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 10px;
+}
+
+.sec-ed-panel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.sec-ed-panel-block h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.sec-ed-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
+.sec-ed-sep {
+  height: 1px;
+  background: #2b333d;
+  margin: 2px 0;
+}
+
+.sec-ed-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.sec-ed-field input {
+  width: 78px;
+  flex: none;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: #0e1114;
+  color: #f8fafc;
+  border: 1px solid #35404d;
+  border-radius: var(--r);
+  padding: 3px 6px;
+}
+
+.sec-ed-panel-block button {
+  background: #232a32;
+  color: #e2e8f0;
+  border: 1px solid #35404d;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.sec-ed-panel-block button:hover:not(:disabled) {
+  background: #2c3540;
+  border-color: #4b596a;
+}
+
+.sec-ed-panel-block button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sec-ed-sliderblock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sec-ed-sliderhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.sec-ed-sliderhead b {
+  font-family: var(--mono);
+  color: #f8fafc;
+}
+
+.sec-ed-sliderblock input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.sec-ed-sliderbounds {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #64748b;
+}
+
+.sec-ed-callout {
+  padding: 7px 8px;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid #22c55e;
+  border-radius: var(--r);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #bbf7d0;
+}
+
+.sec-ed-summary {
+  padding: 10px;
+  background: #121519;
+  border-top: 1px solid #2b333d;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: none;
+}
+
+.sec-ed-statrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.sec-ed-statrow b {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #f1f5f9;
+}
+
+.sec-ed-statrow b.ok {
+  color: #22c55e;
+}
+
+.sec-ed-statrow b.warn {
+  color: #f59e0b;
+}
+
+.sec-ed-canvaswrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #0e1114;
+}
+
+.sec-ed-canvas {
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+
+.sec-ed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  background: #1a1f25;
+  border-top: 1px solid #2b333d;
+  font-size: 11.5px;
+  flex: none;
+}
+
+.sec-ed-msg {
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sec-ed-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+
+.sec-ed-coords {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.sec-ed-navhint {
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* 頂部開關膠囊（顯示擬合誤差／孔距 BCD 標註） */
+.sec-ed-head-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: #12161b;
+  border: 1px solid #303a46;
+  border-radius: var(--r);
+  font-size: 11.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sec-ed-head-toggle:hover {
+  border-color: #4b596a;
+  color: #f8fafc;
+}
+
+.sec-ed-head-toggle input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* 畫布右下角：擬合誤差紅黃綠圖例 */
+.sec-ed-dev-legend {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  min-width: 204px;
+  padding: 8px 10px;
+  background: rgba(16, 20, 25, 0.9);
+  border: 1px solid #2e3844;
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  backdrop-filter: blur(2px);
+}
+
+.sec-ed-dev-legend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #26303b;
+}
+
+.sec-ed-dev-legend-head b {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.sec-ed-dev-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.sec-ed-dev-row b {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.sec-ed-dev-row .swatch {
+  width: 10px;
+  height: 4px;
+  border-radius: 1px;
+  flex: none;
+}
+
+.sec-ed-dev-row .swatch.green {
+  background: #22c55e;
+}
+
+.sec-ed-dev-row .swatch.yellow {
+  background: #eab308;
+}
+
+.sec-ed-dev-row .swatch.red {
+  background: #ef4444;
+}
+
+/* 右側「模組 2 智慧歸整」面板 */
+.sec-ed-smart {
+  width: 280px;
+  min-width: 280px;
+  background: #171b20;
+  border-left: 1px solid #2b333d;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: none;
+}
+
+.sec-ed-smart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #14181d;
+  border-bottom: 1px solid #2b333d;
+  flex: none;
+}
+
+.sec-ed-smart-head b {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+  letter-spacing: 0.04em;
+}
+
+.sec-ed-smart-head span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #64748b;
+  letter-spacing: 0.08em;
+}
+
+.sec-ed-smart-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sec-ed-smart-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #262e38;
+}
+
+.sec-ed-smart-sec:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.sec-ed-smart-sechead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sec-ed-smart-sechead h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.sec-ed-smart-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #94a3b8;
+  padding: 1px 6px;
+  background: #101418;
+  border: 1px solid #2d3744;
+  border-radius: 2px;
+}
+
+.sec-ed-smart-empty {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.sec-ed-smart-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.sec-ed-smart-list.compact {
+  max-height: 165px;
+}
+
+.sec-ed-hole-item {
+  background: #1d232a;
+  border: 1px solid #2b3440;
+  border-radius: var(--r);
+  padding: 6px 7px;
+  transition: border-color 0.12s;
+}
+
+.sec-ed-hole-item.hover {
+  border-color: #38bdf8;
+  background: #202a35;
+}
+
+.sec-ed-hole-item.snapped {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(20, 42, 31, 0.35);
+}
+
+.sec-ed-hole-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.sec-ed-hole-row input[type='checkbox'] {
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.sec-ed-hole-code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: #0f1419;
+  border: 1px solid #2d3a49;
+  border-radius: 2px;
+  padding: 1px 4px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.sec-ed-hole-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sec-ed-hole-main {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+.sec-ed-hole-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.sec-ed-hole-item.snapped .sec-ed-hole-sub {
+  color: #4ade80;
+}
+
+.sec-ed-smart-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sec-ed-smart-sec button.block {
+  width: 100%;
+  background: #232a32;
+  color: #e2e8f0;
+  border: 1px solid #35404d;
+  padding: 6px 8px;
+  font-size: 11.5px;
+}
+
+.sec-ed-smart-sec button.block:hover:not(:disabled) {
+  background: #2c3540;
+  border-color: #4b596a;
+}
+
+.sec-ed-smart-sec button.primary.block {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.sec-ed-smart-sec button.primary.block:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.sec-ed-other-holes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.sec-ed-other-title {
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.sec-ed-other-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sec-ed-other-chip {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #94a3b8;
+  background: #12161b;
+  border: 1px solid #29323e;
+  border-radius: 2px;
+  padding: 2px 5px;
+  cursor: default;
+}
+
+.sec-ed-other-chip.hover {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.sec-ed-pitch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  background: #1d232a;
+  border: 1px solid #2b3440;
+  border-radius: var(--r);
+}
+
+.sec-ed-pitch-item.hover {
+  border-color: #fbbf24;
+  background: #25261e;
+}
+
+.sec-ed-pitch-item.aligned {
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.sec-ed-pitch-info {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sec-ed-pitch-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  flex: none;
+}
+
+.sec-ed-pitch-item.aligned .sec-ed-pitch-label {
+  color: #4ade80;
+}
+
+.sec-ed-pitch-val {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sec-ed-mini-btn {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  background: #232a32;
+  border: 1px solid #3c4857;
+  color: #e2e8f0;
+  flex: none;
+}
+
+.sec-ed-mini-btn:hover {
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.sec-ed-bcd-item {
+  padding: 6px 8px;
+  background: #1a232c;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sec-ed-bcd-item.hover {
+  border-color: #38bdf8;
+  background: #1d2c3a;
+}
+
+.sec-ed-bcd-main {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.sec-ed-bcd-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+/* ================= 階段八：步驟 2 角度微調 ＋ 步驟 3 三軸切換 ================= */
+.wizard-rotbox {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--well);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-rot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.wizard-rot-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-rot-label {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.wizard-rot-90row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.wizard-seg3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.wizard-seg3 button {
+  padding: 4px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  border: none;
+  border-radius: calc(var(--r) - 1px);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wizard-seg3 button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--well);
+}
+
+.wizard-seg3 button.active {
+  background: var(--accent, #2f81f7);
+  color: #fff;
+}
+
+.wizard-axis-tabs {
+  margin-bottom: 8px;
+}
+
+.wizard-axis-tabs button {
+  font-size: 10.5px;
+  padding: 5px 2px;
+}
+
+.wizard-rot-steprow {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+}
+
+.wizard-rot-steprow .wizard-mini-btn {
+  padding: 3px 2px;
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.wizard-rot-custom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wizard-rot-custom .wizard-znum {
+  flex: 1;
+  min-width: 0;
+}
+
+.wizard-rot-unit {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* ==========================================================================
+   Shapr3D 風格雙主題樣式（預設淺色 Light / 一鍵切換深色 Dark）
+   ========================================================================== */
+
+.top .brand {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.top .brand b {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.top .projectname {
+  margin-left: 4px;
+  padding: 3px 8px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.top .undokeys {
+  margin: 0 2px;
+}
+
+.top .undokeys button {
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.top button.ghost {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.top button.theme-toggle {
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.top button.theme-toggle:hover:not(:disabled) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+/* 精靈卡片內部步驟區塊：極簡圓角卡片與 Shapr3D 幾何藍／紫藍強調色 */
+.wstep {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+.wizard .primary,
+.wizard-primary-btn,
+button.primary {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-bg);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.wizard .primary:hover:not(:disabled),
+.wizard-primary-btn:hover:not(:disabled),
+button.primary:hover:not(:disabled) {
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+}
+
+.wizard .wizard-mini-btn,
+.wizard .ghost {
+  background: var(--btn-secondary-bg);
+  border-color: var(--btn-secondary-border);
+  color: var(--ink);
+  border-radius: 7px;
+}
+
+.wizard .wizard-mini-btn:hover:not(:disabled),
+.wizard .ghost:hover:not(:disabled) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.wstep.active .wstep-num,
+.wstep-num.active {
+  background: var(--shapr-blue);
+  border-color: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.wstep.active {
+  border-color: var(--shapr-blue);
+}
+
+/* 2D 剖面細修畫布（SectionEditorModal）：14px 圓角懸浮卡片風＋雙主題變數 */
+.sec-ed-back {
+  background: rgba(15, 17, 21, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.sec-ed-modal {
+  background: var(--ed-bg);
+  border: 1px solid var(--floating-border);
+  border-radius: 14px;
+  box-shadow: var(--floating-shadow), 0 18px 48px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ed-ink);
+}
+
+.sec-ed-head,
+.sec-ed-foot {
+  background: var(--ed-surface);
+  border-color: var(--ed-border);
+  color: var(--ed-ink);
+}
+
+.sec-ed-title h2 {
+  color: var(--ed-ink);
+}
+
+.sec-ed-badge {
+  background: var(--shapr-blue);
+  color: #ffffff;
+  border-radius: 6px;
+}
+
+.sec-ed-layer {
+  background: var(--ed-btn-bg);
+  border: 1px solid var(--ed-border);
+  border-radius: 6px;
+  color: var(--ed-dim);
+}
+
+.sec-ed-head-actions button,
+.sec-ed-toolbtn,
+.sec-ed-subbtn,
+.sec-ed-smart-all,
+.sec-ed-smart-btn {
+  background: var(--ed-btn-bg);
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  color: var(--ed-ink);
+}
+
+.sec-ed-head-actions button:hover:not(:disabled),
+.sec-ed-toolbtn:hover:not(:disabled),
+.sec-ed-subbtn:hover:not(:disabled),
+.sec-ed-smart-all:hover:not(:disabled),
+.sec-ed-smart-btn:hover:not(:disabled) {
+  background: var(--ed-btn-hover);
+  border-color: var(--shapr-blue);
+}
+
+.sec-ed-head-actions button.sec-ed-apply {
+  background: var(--shapr-cta);
+  border-color: var(--shapr-cta);
+  color: var(--shapr-cta-fg);
+}
+
+.sec-ed-head-actions button.sec-ed-apply:hover:not(:disabled) {
+  background: var(--shapr-cta-hover);
+  border-color: var(--shapr-cta-hover);
+}
+
+.sec-ed-toolbtn.on,
+.sec-ed-head-actions button.on {
+  background: var(--accent-soft);
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.sec-ed-tools,
+.sec-ed-smart {
+  background: var(--ed-surface);
+  border-color: var(--ed-border);
+  color: var(--ed-ink);
+}
+
+.sec-ed-stage {
+  background: var(--ed-canvas);
+}
+
+.sec-ed-smart-card,
+.sec-ed-smart-item {
+  background: var(--ed-bg);
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  color: var(--ed-ink);
+}
+
+.sec-ed-smart-item:hover {
+  border-color: var(--shapr-blue);
+}
+
+.sec-ed-smart-sub,
+.sec-ed-smart-empty,
+.sec-ed-hint,
+.sec-ed-foot {
+  color: var(--ed-dim);
+}
+
+.sec-ed-dev-legend {
+  background: var(--floating-bg);
+  border: 1px solid var(--floating-border);
+  border-radius: 10px;
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ed-ink);
+}
+
+.sec-ed-dev-dot.ok {
+  background: var(--green);
+}
+
+.sec-ed-dev-dot.warn {
+  background: var(--amber);
+}
+
+.sec-ed-dev-dot.bad {
+  background: var(--red);
+}
+
+/* ==========================================================================
+   批次 C：步驟 3 局部貼合曲面擷取器（模組 3）— Shapr3D 懸浮卡片雙主題樣式
+   ========================================================================== */
+
+.wizard-seg2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  padding: 2px;
+  margin-bottom: 8px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.wizard-seg2 button {
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.wizard-seg2 button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.wizard-seg2 button.active {
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.wizard-patch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wizard-patch-card {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wizard-patch-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.wizard-patch-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--shapr-blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.wizard-patch-tools {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.wizard-patch-tools-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.wizard-patch-toolbtn {
+  padding: 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--btn-secondary-border);
+  border-radius: 7px;
+  background: var(--btn-secondary-bg);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wizard-patch-toolbtn:hover:not(:disabled) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.wizard-patch-toolbtn.active.paint {
+  background: var(--shapr-blue);
+  border-color: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.wizard-patch-toolbtn.active.wand {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+
+.wizard-patch-toolbtn.active.erase {
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
+}
+
+.wizard-smooth-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.wizard-patch-tip {
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.wizard-patch-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wizard-patch-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.wizard-patch-slider-head b {
+  font-size: 11.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wizard-patch-dirgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wizard-patch-dir {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.wizard-patch-dir:hover {
+  border-color: var(--shapr-blue);
+}
+
+.wizard-patch-dir.active {
+  border-color: var(--shapr-blue);
+  background: var(--accent-soft);
+}
+
+.wizard-patch-dir input[type='radio'] {
+  margin: 2px 0 0;
+  accent-color: var(--shapr-blue);
+}
+
+.wizard-patch-dir div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wizard-patch-dir b {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.wizard-patch-dir span {
+  font-size: 10.5px;
+  color: var(--dim);
+  line-height: 1.35;
+}
+
+.wizard-patch-summary {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.wizard-patch-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   階段十二：步驟 2 仿 Shapr3D 互動式 3D 旋轉控制器（淺／深雙主題懸浮膠囊）
+   ========================================================================== */
+
+.wizard-rot-trigger {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.wizard-rot-trigger:hover:not(:disabled) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.wizard-rot-trigger.active {
+  border-color: var(--shapr-blue);
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.wizard-rot-trigger.active:hover:not(:disabled) {
+  color: #ffffff;
+  filter: brightness(1.06);
+}
+
+.rot-gizmo-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.rot-gizmo-top {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--floating-bg);
+  border: 1px solid var(--floating-border);
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: calc(100% - 340px);
+}
+
+.rot-gizmo-snap-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rot-gizmo-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.rot-gizmo-segs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+.rot-gizmo-segs button {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.rot-gizmo-segs button:hover:not(:disabled):not(.active) {
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.rot-gizmo-segs button.active {
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.rot-gizmo-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+.rot-gizmo-axis-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rot-gizmo-axis-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.rot-gizmo-axis-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rot-gizmo-axis-text.dim {
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.rot-gizmo-shift-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--shapr-blue);
+}
+
+.rot-gizmo-pill-anchor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  z-index: 20;
+}
+
+.rot-gizmo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--floating-bg);
+  border: 1.5px solid var(--shapr-blue);
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.12s ease;
+}
+
+.rot-gizmo-pill:hover:not(.editing) {
+  transform: scale(1.04);
+}
+
+.rot-gizmo-pill.editing {
+  padding: 3px 8px 3px 10px;
+  cursor: text;
+}
+
+.rot-gizmo-pill-val {
+  min-width: 34px;
+  text-align: center;
+}
+
+.rot-gizmo-angle-input {
+  width: 68px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding: 1px 0;
+}
+
+.rot-gizmo-angle-input::-webkit-inner-spin-button,
+.rot-gizmo-angle-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.rot-gizmo-deg-unit {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.rot-gizmo-bottom {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--floating-bg);
+  border: 1px solid var(--floating-border);
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.rot-gizmo-btn {
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.12s ease, border-color 0.12s ease, filter 0.12s ease;
+}
+
+.rot-gizmo-btn.cancel {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.rot-gizmo-btn.cancel:hover:not(:disabled) {
+  border-color: var(--dim);
+  background: var(--well);
+}
+
+.rot-gizmo-btn.confirm {
+  border: 1px solid var(--shapr-blue);
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.rot-gizmo-btn.confirm:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.rot-gizmo-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---- 步驟 1：智慧破洞修補折疊區塊（Shapr3D 懸浮卡片雙主題風格） ---- */
+
+.wizard-repair {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.wizard-repair-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+
+.wizard-repair-toggle:hover {
+  background: var(--well);
+}
+
+.wizard-repair-toggle.open {
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+}
+
+.wizard-repair-toggle-title {
+  color: var(--ink);
+}
+
+.wizard-repair-toggle-meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.wizard-repair-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wizard-repair-warn {
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  background: rgba(245, 158, 11, 0.13);
+  color: #b45309;
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+:root[data-theme='dark'] .wizard-repair-warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+.wizard-repair-scanrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wizard-repair-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wizard-repair-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.wizard-repair-switch input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--shapr-blue);
+  cursor: pointer;
+}
+
+.wizard-repair-footer {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+/* ---- v1.1 步驟 1：情境降面檔位快捷膠囊與目標滑桿（Shapr3D 雙主題風格） ---- */
+
+.wizard-reduce-box {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wizard-reduce-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.wizard-preset-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  color: var(--ink);
+  cursor: pointer;
+  line-height: 1.2;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.wizard-preset-pill:hover:not(:disabled):not(.active) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.wizard-preset-pill.active:not(:disabled) {
+  border-color: var(--shapr-blue);
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+.wizard-preset-pill.active:not(:disabled) .wizard-preset-sub {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.wizard-preset-pill.below,
+.wizard-preset-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.wizard-preset-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wizard-preset-sub {
+  font-size: 10px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- v1.1 步驟 2：點面放平底面（貼平 Z=0）與原點快速歸位三選一 ---- */
+
+.wizard-flatten-box {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wizard-origin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wizard-origin-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.wizard-origin-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.wizard-origin-btn {
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wizard-origin-btn.recommended:not(:disabled) {
+  border-color: var(--shapr-blue);
+  color: var(--shapr-blue);
+}
+
+.wizard-origin-btn.active:not(:disabled) {
+  border-color: var(--shapr-blue);
+  background: var(--shapr-blue);
+  color: #ffffff;
+}
+
+/* ---- v1.1 步驟 2：點面放平底面 3D 視口上方提示條 ---- */
+
+.flatten-bottom-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.flatten-bottom-banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--floating-border);
+  background: var(--floating-bg);
+  box-shadow: var(--floating-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  white-space: nowrap;
+}
+
+.flatten-bottom-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--shapr-blue);
+  flex: none;
+}
+
+.flatten-bottom-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.flatten-bottom-cancel {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.flatten-bottom-cancel:hover {
+  border-color: var(--dim);
+  background: var(--well);
 }

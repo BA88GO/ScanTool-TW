@@ -26,35 +26,25 @@ export function DeleteTool({
   return (
     <div className="group" data-test="delete-tool">
       <div className="sec-head">
-        Delete marked
-        <InfoDot title="Deleting marked surface">
+        刪除標記
+        <InfoDot title="刪除標記表面">
           <p>
-            What the scanner saw that is not the part: the clamp that held it, the fixture it sat
-            in, a patch of the table, a finger. Mark it on the part with a <b>window</b>, a{' '}
-            <b>brush</b> or a <b>lasso</b> — marked surface turns orange — and delete it. A
-            triangle goes when all three of its corners are marked, exactly the triangles shown in
-            orange.
-          </p>
-          <p>
-            It is deleted from the edited copy. The hole it leaves stays open — close it with{' '}
-            <b>Fill holes</b> if the part should be closed there. <b>Ctrl+Z</b> puts the surface
-            back.
+            使用<b>框選</b>、<b>筆刷</b>或<b>套索</b>將不屬於零件的表面（夾具、治具、桌面）標記為橘色後刪除。刪除後留下的破洞可使用<b>自動補洞</b>封閉；按 <b>Ctrl+Z</b> 可復原。
           </p>
         </InfoDot>
       </div>
 
-      <MarkTools escapeNote="The marking stays until it is deleted or cleared." onClear={onClear} />
+      <MarkTools escapeNote="標記將保留至執行刪除或清除為止。" onClear={onClear} />
 
       {confirming && marked > 0 ? (
-        <div className="confirmbox" data-test="delete-confirm" role="alertdialog" aria-label="Delete the marked surface">
+        <div className="confirmbox" data-test="delete-confirm" role="alertdialog" aria-label="刪除標記表面">
           <p>
-            Delete the surface marked on the part — <b>{count(marked)} points</b> — from the edited
-            copy?
+            確定要從編輯複本中刪除已標記的表面（共 <b>{count(marked)} 點</b>）嗎？
           </p>
-          <p className="hint">Ctrl+Z puts it back.</p>
+          <p className="hint">按 Ctrl+Z 可復原。</p>
           <div className="toolrow">
-            <button data-test="delete-keep" onClick={() => setConfirming(false)} title="Leave the scan as it is (Esc)">
-              Keep it
+            <button data-test="delete-keep" onClick={() => setConfirming(false)} title="保留原狀 (Esc)">
+              保留
             </button>
             <button
               className="primary"
@@ -62,9 +52,9 @@ export function DeleteTool({
               data-confirm={1}
               disabled={busy}
               onClick={onDelete}
-              title="Take the marked surface off the scan (Enter)"
+              title="刪除標記表面 (Enter)"
             >
-              Delete
+              刪除
             </button>
           </div>
         </div>
@@ -78,14 +68,14 @@ export function DeleteTool({
           {editing ? (
             <>
               <span className="spinner" />
-              Deleting…
+              刪除中...
             </>
           ) : (
-            'Delete marked surface…'
+            '刪除標記表面...'
           )}
         </button>
       )}
-      {ready && marked === 0 && !editing && <p className="hint">Pick Window, Brush or Lasso and mark what is to go.</p>}
+      {ready && marked === 0 && !editing && <p className="hint">請選用框選、筆刷或套索標記要刪除的區域。</p>}
     </div>
   )
 }

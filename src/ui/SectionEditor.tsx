@@ -24,21 +24,22 @@ import { sectionDraftColorOf, sectionDraftReady, useStore } from '../state/store
 import { InfoDot } from './InfoDot'
 import { NameField, providersFor } from './RefSelect'
 import { tintStyle } from './tint'
+import { zhShadowText, zhWorldPlaneName } from './zhLabels'
 
 /** What a section or a cut can go along, as a select's options: the
  *  coordinate planes, then the elements on offer. */
 export function PlaneRefOptions({ options }: { options: readonly { id: number; name: string }[] }) {
   return (
     <>
-      <optgroup label="Coordinate planes">
+      <optgroup label="基準座標平面">
         {WORLD_AXES.map((a) => (
           <option key={a} value={a}>
-            {worldPlaneName(a)}
+            {zhWorldPlaneName(worldPlaneName(a))}
           </option>
         ))}
       </optgroup>
       {options.length > 0 && (
-        <optgroup label="Elements">
+        <optgroup label="量測元素">
           {options.map((el) => (
             <option key={el.id} value={el.id}>
               {el.name}
@@ -91,58 +92,29 @@ export function SectionEditor({
 
   const hint = !draft.axis
     ? shadow
-      ? 'Choose the plane to project onto — click an element or one of the XY, YZ, XZ planes in the viewport, or pick it above. The scan is seen along the plane’s normal.'
-      : 'Choose what to cut across — click an element or one of the XY, YZ, XZ planes in the viewport, or pick it above. The plane runs across an element’s direction: a plane’s normal, the axis of a cylinder, cone or line, a circle’s normal.'
+      ? '選擇投影目標平面 — 在 3D 視窗中點擊元素或 XY、YZ、XZ 基準面，或從上方選單挑選。系統將沿該平面法線方向投影掃描件。'
+      : '選擇剖切基準 — 在 3D 視窗中點擊元素或 XY、YZ、XZ 基準面，或從上方選單挑選。切面將垂直於所選元素的方向（平面法線、圓柱／圓錐／直線軸線，或圓的法線）。'
     : orphan
-      ? 'The element this was cut along has gone; the plane stays where it was. Slide or tilt it with the gizmo, or choose another element to move it.'
+      ? '原本參照的剖切基準元素已被刪除，切面將保留在原位。您可使用控制環平移或傾斜，或重新挑選其他元素。'
       : shadow
-        ? 'The scan’s outline seen along the plane’s normal — its widest extent, every indentation filled — drawn in the middle of the part. Tilt the plane with the rings to look from another way.'
-        : 'Slide the plane along its direction — drag the arrow, type the offset, or click the scan where it should cut — and tilt it by dragging one of the rings, then create.'
+        ? '沿平面法線方向投影掃描件所得之最大外輪廓（自動填滿內部凹陷），繪製於零件中央。拖曳圓環可從不同角度投影。'
+        : '沿基準方向移動切面 — 拖曳箭頭、輸入偏移距離或直接點擊掃描件指定切面位置；拖曳圓環可傾斜切面，確認後點擊建立。'
 
   return (
     <div className="draftbox" style={{ borderLeftColor: color }} data-test="section-editor">
       <div className="sec-head">
         <span className="dot" style={{ background: color }} />
-        {edited ? `Edit ${edited.name}` : 'New section'}
-        <InfoDot title="Sections">
+        {edited ? `編輯 ${edited.name}` : '新建剖面'}
+        <InfoDot title="剖面與投影輪廓">
           <p>
-            A section is the scan cut with a plane. It becomes a <b>source in the 2D Measure
-            workspace</b>, listed there beside the flatbed image: the cut’s edges lie on the
-            sheet at true size, ready to be snapped to, fitted and measured exactly like a
-            scan image’s edges.
+            剖面是以平面切過掃描件所得的 2D 輪廓，建立後會出現在 <b>2D 測量工作區</b>中，以 1:1 真實尺寸供吸附、擬合與標註。
           </p>
           <p>
-            The plane is taken <b>across an element’s direction</b> — a plane’s normal, the
-            axis of a cylinder, cone or line, a circle’s normal — or across one of the scan’s
-            <b> coordinate axes</b>: while nothing is chosen, the XY, YZ and XZ planes are
-            offered through the part’s centre, and clicking one takes it. The plane is moved
-            along its direction by the offset. Zero cuts through the element’s own centre — for
-            a face that is the face itself, so offset into the part to cut through its walls —
-            and for a coordinate plane the offset is the plane’s coordinate on that axis.
+            切面垂直於所選元素的方向（平面法線、圓柱／圓錐／直線軸線或圓法線），或垂直於 XY、YZ、XZ 基準座標平面。輸入偏移距離可沿法向移動切面，直接點擊掃描件則可將切面移至點擊位置。
           </p>
           <p>
-            The gizmo on the plane <b>slides</b> it by the arrow and <b>tilts</b> it by the two
-            rings, each about one of the sheet’s own axes through the point the gizmo sits on. A
-            tilted plane is recorded with its tilt off what it was taken across; <b>Square</b>{' '}
-            turns it back. A <b>click on the scan</b> slides the plane, direction and tilt kept,
-            to pass through the point clicked.
-          </p>
-          <p>
-            The plane is fixed when the section is created. Re-fitting or deleting the element
-            it was cut along leaves the section where it is; a datum alignment moves it with
-            the part.
-          </p>
-          <p>
-            A <b>shadow</b> is the whole scan projected along the plane’s normal onto it — the
-            outline the part casts, its widest extent with every indentation filled, where a
-            cut is only what one plane passes through. It is what a straight-walled bin, a foam
-            cutout or a pocket for the part is drawn from: on the 2D sheet, then out as DXF.
-            The outline is read as lines and arcs, the way a sketch is drawn, to the{' '}
-            <b>tolerance</b>, and always lies outside the part: at least the <b>play</b> and at
-            most the play plus twice the tolerance outside its exact silhouette. A positive play
-            is clearance; a negative one, a press fit. Where two lines meet turning by less than{' '}
-            <b>Round below</b> (30° by default) the corner is rounded by an arc tangent to both,
-            so a faceted curve comes out smooth; a sharper corner stays sharp, and 0 keeps them all.
+            <b>投影輪廓</b>是將整個掃描件沿平面法線投影所得的最大外輪廓，適合製作定位治具、海綿挖槽或收納盒，並可匯出為 DXF。
+            <b>外擴裕度</b>正值為間隙配合、負值為緊配合；轉角小於<b>小於此角度轉圓弧</b>時將自動以相切圓弧平滑化。
           </p>
         </InfoDot>
       </div>
@@ -152,7 +124,7 @@ export function SectionEditor({
       )}
 
       <div className="field">
-        <span id="section-kind-label">Kind</span>
+        <span id="section-kind-label">類型</span>
         <div className="keys" role="radiogroup" aria-labelledby="section-kind-label">
           {(['cut', 'shadow'] as const).map((k) => (
             <button
@@ -164,35 +136,35 @@ export function SectionEditor({
               data-test={`section-kind-${k}`}
               title={
                 k === 'cut'
-                  ? 'The scan where the plane passes through it'
-                  : 'The whole scan projected along the plane’s normal onto it — its outline'
+                  ? '以平面直接剖切掃描件取得截面'
+                  : '將整個掃描件沿平面法線投影取得最大外輪廓'
               }
               onClick={() => setKind(k)}
             >
-              {k === 'cut' ? 'Cut' : 'Shadow'}
+              {k === 'cut' ? '剖面切除' : '投影輪廓'}
             </button>
           ))}
         </div>
       </div>
 
       <label className="field">
-        <span>{shadow ? 'Project onto' : 'Cut along'}</span>
+        <span>{shadow ? '投影目標平面' : '剖切基準'}</span>
         <select
           data-test="section-ref"
           value={isRadialRef(draft.ref) ? 'radial' : (draft.ref ?? '')}
           onChange={(e) => setRef(parseRef(e.target.value))}
         >
-          <option value="">{orphan ? '(deleted element)' : 'Select…'}</option>
+          <option value="">{orphan ? '（原元素已刪除）' : '請選擇...'}</option>
           {/* A plane through an axis is made by command; here it is kept,
               or swapped for one of the others. */}
-          {radial && <option value="radial">{refName ?? 'Through an axis'}</option>}
+          {radial && <option value="radial">{refName ?? '通過軸線'}</option>}
           <PlaneRefOptions options={options} />
         </select>
       </label>
 
       {radial && (
         <label className="field">
-          <span>Angle (°)</span>
+          <span>角度 (°)</span>
           <input
             type="number"
             step="any"
@@ -220,13 +192,13 @@ export function SectionEditor({
         <label className="field">
           {/* A plane still square to a coordinate axis has a coordinate, not an
               offset: its Z is what the field holds. */}
-          <span>{isWorldAxis(draft.ref) && tilt === 0 ? `${draft.ref.toUpperCase()} (${u.word})` : `Offset (${u.word})`}</span>
+          <span>{isWorldAxis(draft.ref) && tilt === 0 ? `${draft.ref.toUpperCase()} (${u.word})` : `偏移距離 (${u.word})`}</span>
           <input
             type="number"
             step="any"
             data-test="section-offset"
             disabled={!draft.axis}
-            title="Where the plane lies along its normal, which is where it cuts the part"
+            title="切面沿法線方向的位置"
             // Re-keyed on the value, so a grip dragged in the viewport types
             // itself into the field.
             key={shownOffset}
@@ -248,12 +220,12 @@ export function SectionEditor({
       {shadow && (
         <>
           <label className="field">
-            <span>Play ({u.word})</span>
+            <span>外擴裕度 ({u.word})</span>
             <input
               type="number"
               step="any"
               data-test="section-play"
-              title="How far outside the part the outline lies: positive is clearance, negative a press fit"
+              title="輪廓向外擴張的距離：正值為間隙配合，負值為緊配合"
               key={`play-${shownLen(params.play)}`}
               defaultValue={shownLen(params.play)}
               onBlur={(e) => {
@@ -267,13 +239,13 @@ export function SectionEditor({
             />
           </label>
           <label className="field">
-            <span>Tolerance ({u.word})</span>
+            <span>擬合公差 ({u.word})</span>
             <input
               type="number"
               step="any"
               min="0"
               data-test="section-tolerance"
-              title="How closely the lines and arcs follow the outline; it is traced on cells of half of it"
+              title="直線與圓弧貼合投影輪廓的精細公差"
               key={`tol-${shownLen(params.tolerance)}`}
               defaultValue={shownLen(params.tolerance)}
               onBlur={(e) => {
@@ -287,14 +259,14 @@ export function SectionEditor({
             />
           </label>
           <label className="field">
-            <span>Round below (°)</span>
+            <span>小於此角度轉圓弧 (°)</span>
             <input
               type="number"
               step="any"
               min="0"
               max="180"
               data-test="section-smooth"
-              title="Corners where the outline turns by less than this are rounded; sharper ones stay sharp. 0 keeps every corner sharp."
+              title="轉折角度小於此值的轉角會自動轉為相切圓弧；設為 0 則保留所有銳角"
               key={`smooth-${params.smoothDeg}`}
               defaultValue={params.smoothDeg}
               onBlur={(e) => {
@@ -314,8 +286,8 @@ export function SectionEditor({
               checked={params.extrude}
               onChange={(e) => setShadow({ extrude: e.target.checked })}
             />
-            <span title="A block through the part along the plane’s normal, drawn here and written to the STEP file as a solid">
-              Extrude to the part’s thickness
+            <span title="沿平面法向拉伸為與零件同高的實體方塊，並可於匯出 STEP 時作為實體輸出">
+              自動拉伸至零件厚度
             </span>
           </label>
         </>
@@ -323,17 +295,17 @@ export function SectionEditor({
 
       {tilt > 0 && (
         <div className="field">
-          <span>Tilt</span>
+          <span>傾斜角</span>
           <span className="tilt" data-test="section-tilt">
-            {tilt.toFixed(1)}°{refName ? ` off ${refName}` : ''}
+            {tilt.toFixed(1)}°{refName ? ` 偏離 ${refName}` : ''}
             {draft.ref !== null && (
               <button
                 type="button"
                 data-test="section-square"
-                title="Turn the plane square to what it was taken across again"
+                title="將切面歸正回與原基準垂直"
                 onClick={() => setRef(draft.ref)}
               >
-                Square
+                歸正
               </button>
             )}
           </span>
@@ -346,10 +318,10 @@ export function SectionEditor({
 
       <div className="dro">
         <div className="dro-label">
-          <span>{shadow ? 'Shadow' : 'Cut'}</span>
+          <span>{shadow ? '投影輪廓' : '剖面切除'}</span>
           {shadow
-            ? words && <span data-test="section-band">{words.band}</span>
-            : summary && <span data-test="section-points">{summary.points.toLocaleString('en-US')} points</span>}
+            ? words && <span data-test="section-band">{zhShadowText(words.band)}</span>
+            : summary && <span data-test="section-points">{summary.points.toLocaleString('en-US')} 點</span>}
         </div>
         <div
           className={
@@ -360,40 +332,38 @@ export function SectionEditor({
           data-test="section-status"
         >
           {draft.status === 'empty' && (
-            <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>No element chosen</b>
+            <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>尚未選取元素</b>
           )}
           {draft.status === 'slicing' && (
             <b>
               <span className="spinner" />
-              {shadow ? 'Projecting…' : 'Cutting…'}
+              {shadow ? '投影運算中...' : '剖切運算中...'}
             </b>
           )}
-          {draft.status === 'failed' && <b>{draft.message ?? 'Failed'}</b>}
+          {draft.status === 'failed' && <b>{draft.message ?? '運算失敗'}</b>}
           {draft.status === 'ready' &&
             (shadow && words && summary && summary.chains > 0 ? (
               <b className="tinted" style={tintStyle(color, { fontSize: 13 })} data-test="section-shadow-readout">
-                {words.loops} · {words.area}
+                {zhShadowText(words.loops)} · {zhShadowText(words.area)}
               </b>
             ) : summary && summary.chains > 0 ? (
               <b className="tinted" style={tintStyle(color, { fontSize: 13 })}>
-                {summary.chains} edge chain{summary.chains === 1 ? '' : 's'}
+                {summary.chains} 條連續輪廓線
               </b>
             ) : (
               <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>
-                {shadow ? 'The scan casts no shadow on this plane' : 'The plane misses the scan'}
+                {shadow ? '掃描件在此平面上無投影輪廓' : '切面未與掃描件相交'}
               </b>
             ))}
         </div>
         {shape?.widened && draft.status === 'ready' && (
           <p className="hint" data-test="section-shadow-cell">
-            A part this size is traced on {len.fmt(shape.cell, 2)} cells, not{' '}
-            {len.fmt(shape.tolerance / 2, 2)}: features narrower than that may close.
+            零件尺寸較大，改以 {len.fmt(shape.cell, 2)} 網格追蹤（原為 {len.fmt(shape.tolerance / 2, 2)}）：窄於此寬度的特徵可能會閉合。
           </p>
         )}
         {shape && params.extrude && draft.status === 'ready' && shape.loops.length > 0 && (
           <p className="hint" data-test="section-extrude-height">
-            A block {len.fmt(shape.extent.max - shape.extent.min, 2)} high, through the part from
-            its lowest point to its highest — exported as a solid with STEP as Solids &amp; faces.
+            已建立高度 {len.fmt(shape.extent.max - shape.extent.min, 2)} 的拉伸實體（涵蓋零件最低至最高點），匯出 STEP（實體與曲面）時將一併輸出。
           </p>
         )}
       </div>
@@ -404,11 +374,11 @@ export function SectionEditor({
         disabled={!ready}
         onClick={onConfirm}
       >
-        {edited ? 'Save changes' : 'Create section'}
+        {edited ? '儲存變更' : '建立剖面'}
       </button>
       <div className="toolrow">
         <button data-test="cancel-section" onClick={onCancel}>
-          Cancel
+          取消
         </button>
       </div>
     </div>
