@@ -516,7 +516,7 @@ export function NoviceWizard({
   }
 
   /** 切換步驟、開啟步驟 2 旋轉／放平或離開精靈前，統一安全退出所有 3D 互動工具並清空頂部浮動提示條 */
-  const exitInteractive3DModes = () => {
+  const exitInteractive3DModes = (opts?: { keepTakeoff?: boolean }) => {
     if (pickingBaseFace) onCancelPickBaseFace()
     cancelFlattenBottom()
     cancelInteractiveRotate()
@@ -524,7 +524,7 @@ export function NoviceWizard({
     if (holeState.mode === 'smooth') {
       getHoleRepairController()?.cancelSmoothSession()
       holeState.setMode('auto')
-    } else if (holeState.mode === 'takeoff') {
+    } else if (holeState.mode === 'takeoff' && !opts?.keepTakeoff) {
       getHoleRepairController()?.clearBrushSelection()
       holeState.setMode('auto')
     } else if (holeState.mode === 'crop') {
@@ -598,8 +598,8 @@ export function NoviceWizard({
   }, [])
 
   /** 執行需要乾淨編輯狀態的指令前，先安全退出所有 3D 互動工具並關閉尚未送出的草稿框 */
-  const closeOpenEditors = () => {
-    exitInteractive3DModes()
+  const closeOpenEditors = (opts?: { keepTakeoff?: boolean }) => {
+    exitInteractive3DModes(opts)
     const s = useStore.getState()
     if (s.draft) s.cancelDraft()
     if (s.dimDraft) s.cancelDimension()
@@ -1014,7 +1014,8 @@ export function NoviceWizard({
     setNote(null)
     setRunning('repair')
     try {
-      closeOpenEditors()
+      // 保留目前抹除特徵的 3D 筆刷選區與模式，避免在 runTakeoffRepair 讀取前被清空
+      closeOpenEditors({ keepTakeoff: true })
       await new Promise<void>((resolve) => setTimeout(resolve, 16))
       const origName = fileName ?? 'scan.stl'
       const out = ctrl.runTakeoffRepair(exportStem(), origName)
