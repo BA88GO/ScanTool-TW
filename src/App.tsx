@@ -58,6 +58,7 @@ import { QuickMeasureSync } from './ui/QuickMeasureSync'
 import { quickMeasureHint, useQuickMeasure } from './state/quickMeasureStore'
 import { NoviceWizard } from './ui/NoviceWizard'
 import { HoleRepairSync } from './wizard/HoleRepairSync'
+import { EditedSectionOverlaySync } from './wizard/EditedSectionOverlaySync'
 import { splitKbdTokens, t as tStatic, useT } from './i18n'
 import { PatchBrushSync } from './wizard/PatchBrushSync'
 import { FlattenBottomOverlay } from './wizard/FlattenBottomOverlay'
@@ -2042,6 +2043,7 @@ function Workbench() {
             />
             {noviceMode && !picking && <HoleRepairSync sceneRef={sceneRef} />}
             {noviceMode && !picking && <PatchBrushSync sceneRef={sceneRef} />}
+            {!picking && <EditedSectionOverlaySync sceneRef={sceneRef} />}
             {noviceMode && !picking && <FlattenBottomOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
             {noviceMode && !picking && <RotateGizmoOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
             {noviceMode && !picking && <SplitCompareOverlay sceneRef={sceneRef} />}

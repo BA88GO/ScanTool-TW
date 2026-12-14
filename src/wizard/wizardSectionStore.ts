@@ -10,6 +10,8 @@ import type { ExportCurveMode } from './splineFitter'
 interface WizardSectionState {
   /** 已細修過的剖面 2D 幾何資料，以 section.id 為鍵 */
   editedById: Record<number, Section2DData>
+  /** 已細修剖面在 3D 主畫面中被使用者手動隱藏的 section.id 集合 */
+  hiddenEditedIds: Record<number, true>
   /** 使用者明確取消勾選（不納入多圖層 DXF 匯出）的 section.id 集合；預設全數勾選 */
   uncheckedIds: Record<number, true>
   /** 正在 SectionEditorModal 開啟細修的剖面 ID（null 表示關閉） */
@@ -25,6 +27,7 @@ interface WizardSectionState {
   closeEditor: () => void
   saveEdited: (id: number, data: Section2DData) => void
   clearEdited: (id: number) => void
+  toggleEditedVisible: (id: number) => void
   toggleChecked: (id: number) => void
   setAllChecked: (ids: readonly number[], checked: boolean) => void
   setExportCurveMode: (mode: ExportCurveMode) => void
@@ -36,6 +39,7 @@ interface WizardSectionState {
 
 export const useWizardSections = create<WizardSectionState>()((set) => ({
   editedById: {},
+  hiddenEditedIds: {},
   uncheckedIds: {},
   editingSectionId: null,
   exportCurveMode: 'sharp',
@@ -46,16 +50,31 @@ export const useWizardSections = create<WizardSectionState>()((set) => ({
   closeEditor: () => set({ editingSectionId: null }),
 
   saveEdited: (id, data) =>
-    set((s) => ({
-      editedById: { ...s.editedById, [id]: data },
-    })),
+    set((s) => {
+      const nextHidden = { ...s.hiddenEditedIds }
+      delete nextHidden[id]
+      return {
+        editedById: { ...s.editedById, [id]: data },
+        hiddenEditedIds: nextHidden,
+      }
+    }),
 
   clearEdited: (id) =>
     set((s) => {
-      if (!(id in s.editedById)) return {}
+      if (!(id in s.editedById) && !(id in s.hiddenEditedIds)) return {}
       const next = { ...s.editedById }
       delete next[id]
-      return { editedById: next }
+      const nextHidden = { ...s.hiddenEditedIds }
+      delete nextHidden[id]
+      return { editedById: next, hiddenEditedIds: nextHidden }
+    }),
+
+  toggleEditedVisible: (id) =>
+    set((s) => {
+      const next = { ...s.hiddenEditedIds }
+      if (next[id]) delete next[id]
+      else next[id] = true
+      return { hiddenEditedIds: next }
     }),
 
   toggleChecked: (id) =>
@@ -96,6 +115,12 @@ export const useWizardSections = create<WizardSectionState>()((set) => ({
         if (keep.has(id)) nextEdited[id] = v
         else changed = true
       }
+      const nextHidden: Record<number, true> = {}
+      for (const k of Object.keys(s.hiddenEditedIds)) {
+        const id = Number(k)
+        if (keep.has(id)) nextHidden[id] = true
+        else changed = true
+      }
       const nextUnchecked: Record<number, true> = {}
       for (const k of Object.keys(s.uncheckedIds)) {
         const id = Number(k)
@@ -104,10 +129,15 @@ export const useWizardSections = create<WizardSectionState>()((set) => ({
       }
       const nextEditing = s.editingSectionId !== null && !keep.has(s.editingSectionId) ? null : s.editingSectionId
       if (!changed && nextEditing === s.editingSectionId) return {}
-      return { editedById: nextEdited, uncheckedIds: nextUnchecked, editingSectionId: nextEditing }
+      return {
+        editedById: nextEdited,
+        hiddenEditedIds: nextHidden,
+        uncheckedIds: nextUnchecked,
+        editingSectionId: nextEditing,
+      }
     }),
 
-  resetAll: () => set({ editedById: {}, uncheckedIds: {}, editingSectionId: null }),
+  resetAll: () => set({ editedById: {}, hiddenEditedIds: {}, uncheckedIds: {}, editingSectionId: null }),
 }))
 
 /**

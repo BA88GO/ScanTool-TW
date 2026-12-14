@@ -274,11 +274,13 @@ export function NoviceWizard({
   const toggleSectionVisible = useStore((s) => s.toggleSectionVisible)
 
   const editedById = useWizardSections((s) => s.editedById)
+  const hiddenEditedIds = useWizardSections((s) => s.hiddenEditedIds)
   const uncheckedIds = useWizardSections((s) => s.uncheckedIds)
   const editingSectionId = useWizardSections((s) => s.editingSectionId)
   const openEditor = useWizardSections((s) => s.openEditor)
   const closeEditor = useWizardSections((s) => s.closeEditor)
   const saveEdited = useWizardSections((s) => s.saveEdited)
+  const toggleEditedVisible = useWizardSections((s) => s.toggleEditedVisible)
   const toggleChecked = useWizardSections((s) => s.toggleChecked)
   const setAllChecked = useWizardSections((s) => s.setAllChecked)
   const pruneMissing = useWizardSections((s) => s.pruneMissing)
@@ -3234,6 +3236,7 @@ export function NoviceWizard({
                     const checked = !uncheckedIds[sec.id]
                     const savedEdit = editedById[sec.id]
                     const isEdited = Boolean(savedEdit?.edited && savedEdit.sourceCutKey === (sec.cutKey ?? ''))
+                    const isVis = isEdited ? !hiddenEditedIds[sec.id] : sec.visible
                     const segCount = isEdited ? savedEdit.entities.length : rawSectionSegmentCount(sec)
                     const layerTag = buildDxfLayerName(sec)
                     const isActiveFlat = flatSubject.kind === 'section' && flatSubject.id === sec.id
@@ -3241,7 +3244,7 @@ export function NoviceWizard({
                     return (
                       <li
                         key={sec.id}
-                        className={`wizard-secrow${!sec.visible ? ' muted' : ''}${isActiveFlat ? ' active' : ''}`}
+                        className={`wizard-secrow${!isVis ? ' muted' : ''}${isActiveFlat ? ' active' : ''}`}
                         data-test={`wizard-sec-row-${sec.id}`}
                       >
                         <div className="wizard-secrow-top">
@@ -3272,10 +3275,10 @@ export function NoviceWizard({
                             type="button"
                             className="wizard-mini-btn"
                             data-test={`wizard-sec-vis-${sec.id}`}
-                            onClick={() => toggleSectionVisible(sec.id)}
-                            title={sec.visible ? t('coord.wiz.ui_202') : t('coord.wiz.ui_203')}
+                            onClick={() => (isEdited ? toggleEditedVisible(sec.id) : toggleSectionVisible(sec.id))}
+                            title={isVis ? t('coord.wiz.ui_202') : t('coord.wiz.ui_203')}
                           >
-                            {sec.visible ? t('coord.wiz.ui_204') : t('coord.wiz.ui_205')}
+                            {isVis ? t('coord.wiz.ui_204') : t('coord.wiz.ui_205')}
                           </button>
                           <button
                             type="button"
@@ -3950,6 +3953,10 @@ export function NoviceWizard({
             initialData={editingInitialData}
             onApply={(updated) => {
               saveEdited(editingSection.id, updated)
+              // 自動隱藏原始粗糙剖面線，由 EditedSectionOverlaySync 繪製細修後的 3D 輪廓避免雙影
+              if (editingSection.visible) {
+                toggleSectionVisible(editingSection.id)
+              }
               closeEditor()
               setNote({
                 step: 3,
