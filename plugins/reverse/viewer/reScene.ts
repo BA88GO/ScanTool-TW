@@ -22,6 +22,9 @@ import { CoordinatePlanes } from './coordinatePlanes'
 import { type VaryingEdgeEnds, VaryingEnds } from './varyingEnds'
 import type { DisplayUnits } from '../../../src/core/units'
 import { BodyPicks, withBoundsTree, type BodyCandidate, type BodyEdgeHit, type BodyFaceHit, type BodyPickMode, type BodyTopology, type BodyVertexHit, type BodyWindowHit } from './bodyPicks'
+import { BidirectionalGrips, type BidirectionalGripDragHandler, type BidirectionalGripFieldSpec, type BidirectionalGripSpec } from './bidirectionalGrips'
+import { MoveBodyGizmo, type MoveBodyGizmoDragHandler, type MoveBodyGizmoFieldSpec, type MoveBodyGizmoSpec } from './moveBodyGizmo'
+import type { FeatureGripSide, MoveGripSide } from '../core/preview'
 
 /** Half the diagonal of the blank stage a model is begun on with no scan,
  *  millimetres: a part the size of a hand. */
@@ -81,6 +84,10 @@ export class ReScene {
   private stepped: { at: { x: number; y: number }; items: BodyCandidate[]; index: number } | null = null
   private bodyWindow: { x0: number; y0: number; box: HTMLDivElement; pointerId: number } | null = null
   private removeLayers: (() => void)[] = []
+  /** Interactive 3D bidirectional arrow handles for fillet, chamfer, and extrude. */
+  private bidirectionalGrips: BidirectionalGrips
+  /** Shapr3D-style composite 3D gizmo for Move Body. */
+  private moveBodyGizmo: MoveBodyGizmo
 
   /** A click on a sketch's region while an extrude or a revolve is asking
    *  for its profiles, or on a sketch's line while a revolve is asking for
@@ -151,7 +158,15 @@ export class ReScene {
       modelRadius: () => host.modelRadius(),
       invalidate: () => host.invalidate(),
     })
-    this.removeLayers.push(scene.addLayer(this.sketchLayer()), scene.addLayer(this.bodyLayer()), scene.addLayer(this.planesLayer()))
+    this.bidirectionalGrips = new BidirectionalGrips(host)
+    this.moveBodyGizmo = new MoveBodyGizmo(host)
+    this.removeLayers.push(
+      scene.addLayer(this.moveBodyGizmo.layer()),
+      scene.addLayer(this.bidirectionalGrips.layer()),
+      scene.addLayer(this.sketchLayer()),
+      scene.addLayer(this.bodyLayer()),
+      scene.addLayer(this.planesLayer()),
+    )
   }
 
   // ---- the layers ------------------------------------------------------------
@@ -327,6 +342,10 @@ export class ReScene {
         return box.isEmpty() ? null : box
       },
       dispose: () => {
+        this.setMoveBodyGizmo(null)
+        this.setMoveBodyGizmoField(null)
+        this.setBidirectionalGrips([])
+        this.setBidirectionalGripField(null)
         this.setBodies([])
         this.setBodyPreview(null, '#ffffff')
         this.setOverlaps([])
@@ -923,6 +942,58 @@ export class ReScene {
    *  radius — none with an empty list — with the radius there in `units`. */
   setVaryingEnds(edges: readonly VaryingEdgeEnds[], units: DisplayUnits = 'mm'): void {
     this.varyingEnds.set(edges, units)
+  }
+
+  /** Interactive 3D bidirectional arrow handles for fillet, chamfer, extrude, taper, shell, and moveFace. */
+  setBidirectionalGrips(grips: readonly BidirectionalGripSpec[]): void {
+    this.bidirectionalGrips.set(grips)
+  }
+
+  /** Floating numeric input box attached to the active bidirectional arrow handle. */
+  setBidirectionalGripField(field: BidirectionalGripFieldSpec | null): void {
+    this.bidirectionalGrips.setField(field)
+  }
+
+  set onBidirectionalGripDrag(handler: BidirectionalGripDragHandler | null) {
+    this.bidirectionalGrips.onDrag = handler
+  }
+
+  set onBidirectionalGripHover(handler: ((side: FeatureGripSide | null) => void) | null) {
+    this.bidirectionalGrips.onHover = handler
+  }
+
+  set onBidirectionalGripFieldCommit(handler: ((side: FeatureGripSide, text: string) => void) | null) {
+    this.bidirectionalGrips.onFieldCommit = handler
+  }
+
+  set onBidirectionalGripFieldClose(handler: (() => void) | null) {
+    this.bidirectionalGrips.onFieldClose = handler
+  }
+
+  /** Shapr3D-style composite 3D gizmo for Move Body (translation arrows, short rotation arcs, drag-only protractor). */
+  setMoveBodyGizmo(spec: MoveBodyGizmoSpec | null): void {
+    this.moveBodyGizmo.set(spec)
+  }
+
+  /** Floating numeric input box attached to an active Move Body translation arrow. */
+  setMoveBodyGizmoField(field: MoveBodyGizmoFieldSpec | null): void {
+    this.moveBodyGizmo.setField(field)
+  }
+
+  set onMoveBodyGizmoDrag(handler: MoveBodyGizmoDragHandler | null) {
+    this.moveBodyGizmo.onDrag = handler
+  }
+
+  set onMoveBodyGizmoHover(handler: ((side: MoveGripSide | null) => void) | null) {
+    this.moveBodyGizmo.onHover = handler
+  }
+
+  set onMoveBodyGizmoFieldCommit(handler: ((side: MoveGripSide, text: string) => void) | null) {
+    this.moveBodyGizmo.onFieldCommit = handler
+  }
+
+  set onMoveBodyGizmoFieldClose(handler: (() => void) | null) {
+    this.moveBodyGizmo.onFieldClose = handler
   }
 
   /** Light the faces and edges a feature has picked. */

@@ -13,6 +13,7 @@
 // 2D sheet — see SketchViewer.
 
 import { useEffect, useRef, useState } from 'react'
+import { useT } from '../../../src/i18n'
 import { datumName } from '../core/datums'
 import { planeOffset, planeTakesOffset } from '../core/features'
 import { SHARE_MM } from '../core/shareFit'
@@ -28,6 +29,7 @@ import { useShell } from '../../../src/state/shellStore'
 import type { SketchChains } from '../app/useReverseWorkspace'
 import { FitOptionsModal } from './FitOptionsModal'
 import { ExprInput } from './ExprInput'
+import { formatPlaneLabelZh } from './formatCadErrorZh'
 import { dimensionKind } from '../core/parameters'
 import { Icon } from '../../../src/ui/icons'
 import { KeyIcon, type KeyIconName } from './reIcons'
@@ -39,57 +41,57 @@ import type { LengthPresets } from '../../../src/core/units'
 import { CORNER_GAP_MM } from '../core/corners'
 import { BuildSays } from './featureFields'
 
-const TOOLS: { id: SketchTool; icon: KeyIconName; label: string; title: string }[] = [
-  { id: 'select', icon: 'select', label: 'Select', title: 'Click a piece to select it, a second to pair it; click empty sheet to clear. Drag over empty sheet for a box: rightward it takes what lies wholly inside, leftward whatever it touches; hold Shift or Ctrl to add to the selection. Drag an end, a centre or a piece to move it — it snaps to other ends, the slice and the pieces, and a line moves square to itself; hold Ctrl to move it freely. The right button pans' },
-  { id: 'line', icon: 'line', label: 'Line (L)', title: 'Click the start, then every next corner — each line carries on from the last. Press on the last end and drag for an arc tangent to the piece before it. Escape, Enter or a second click on the last end ends the chain; so does landing on another piece’s end. Hold Ctrl to place a point without snapping' },
-  { id: 'rectangle', icon: 'rectangle', label: 'Rectangle (R)', title: 'Two opposite corners, the centre and a corner, or one side and the far side at any angle — rest the cursor on the key to choose; the key shows the way last chosen. The rectangle follows the cursor between the clicks' },
-  { id: 'polygon', icon: 'polygon', label: 'Polygon', title: 'A regular polygon: its centre, then a corner — or the middle of a side, for one sized across its flats like a hex nut. The sides are equal and drawn about a construction circle to dimension; how many there are is set under the keys while the tool is in hand' },
-  { id: 'circle', icon: 'circle', label: 'Circle (C)', title: 'The centre and a point on the rim, the two ends of a diameter, or three points on the rim — rest the cursor on the key to choose; the key shows the way last chosen. The circle follows the cursor between the clicks' },
-  { id: 'arc', icon: 'arc', label: 'Arc', title: 'The start, the end and a point it passes through, or the centre, the start and where it ends — rest the cursor on the key to choose; the key shows the way last chosen. The arc follows the cursor' },
-  { id: 'spline', icon: 'spline', label: 'Spline (S)', title: 'A smooth curve through the points clicked: click each point in turn — the curve follows the cursor. Click the last point again (or double-click it), press Enter or Escape to end it open; click the first point to close it round. Drag a fit point to bend it. Joined to a line or an arc at an end, it can be held tangent there. With a spline selected, Fit to slice pulls it onto the slice it was drawn over' },
-  { id: 'fillet', icon: 'filletCorner', label: 'Fillet (F)', title: 'Round a corner: click the corner point where two lines meet, or one line and then the other. With two lines selected, the key rounds those. The lines need not touch — a short piece bridging their ends is replaced by the round. The radius comes out as a dimension to type over; the next round starts with the last radius' },
-  { id: 'chamfer', icon: 'chamferCorner', label: 'Chamfer', title: 'Cut a corner off straight: click the corner point where two lines meet, or one line and then the other. With two lines selected, the key chamfers those. The two distances come out as dimensions to type over — alike for an even chamfer, apart for an uneven one; the next chamfer starts with the last distance' },
-  { id: 'point', icon: 'sketchPoint', label: 'Point', title: 'A point at each click — held where it snaps: an end, a centre, the middle of a line, a quadrant of a circle or an arc, on a piece or an axis. A place to hang a relation or a dimension on, as CAD’s sketch point is; it takes no part in the regions' },
-  { id: 'trim', icon: 'trim', label: 'Trim (T)', title: 'Click a line, an arc or a circle: the stretch of it between the two nearest places other pieces cross it is taken away — it lights under the cursor first. A piece nothing crosses goes whole; a stretch from the middle leaves two pieces, held in line. Ends the cut moved are held where they now lie, on the piece that cut them' },
-  { id: 'project', icon: 'project', label: 'Project', title: 'Click an edge of a body, or a piece of another sketch, on the part under the sheet: it comes into this sketch as a piece of its own, fixed where it lies — to close a profile with, or to hang relations and dimensions on. It lights under the cursor when it can be taken' },
+const TOOLS: { id: SketchTool; icon: KeyIconName; labelKey: string; titleKey: string }[] = [
+  { id: 'select', icon: 'select', labelKey: 'rev.sketch.tool.select', titleKey: 'rev.sketch.tool.selectTitle' },
+  { id: 'line', icon: 'line', labelKey: 'rev.sketch.tool.line', titleKey: 'rev.sketch.tool.lineTitle' },
+  { id: 'rectangle', icon: 'rectangle', labelKey: 'rev.sketch.tool.rectangle', titleKey: 'rev.sketch.tool.rectangleTitle' },
+  { id: 'polygon', icon: 'polygon', labelKey: 'rev.sketch.tool.polygon', titleKey: 'rev.sketch.tool.polygonTitle' },
+  { id: 'circle', icon: 'circle', labelKey: 'rev.sketch.tool.circle', titleKey: 'rev.sketch.tool.circleTitle' },
+  { id: 'arc', icon: 'arc', labelKey: 'rev.sketch.tool.arc', titleKey: 'rev.sketch.tool.arcTitle' },
+  { id: 'spline', icon: 'spline', labelKey: 'rev.sketch.tool.spline', titleKey: 'rev.sketch.tool.splineTitle' },
+  { id: 'fillet', icon: 'filletCorner', labelKey: 'rev.sketch.tool.fillet', titleKey: 'rev.sketch.tool.filletTitle' },
+  { id: 'chamfer', icon: 'chamferCorner', labelKey: 'rev.sketch.tool.chamfer', titleKey: 'rev.sketch.tool.chamferTitle' },
+  { id: 'point', icon: 'sketchPoint', labelKey: 'rev.sketch.tool.point', titleKey: 'rev.sketch.tool.pointTitle' },
+  { id: 'trim', icon: 'trim', labelKey: 'rev.sketch.tool.trim', titleKey: 'rev.sketch.tool.trimTitle' },
+  { id: 'project', icon: 'project', labelKey: 'rev.sketch.tool.project', titleKey: 'rev.sketch.tool.projectTitle' },
 ]
 
 /** The relation keys: the tooltip is the name alone, as a CAD sketcher's
  *  is; what each one takes is said on the hint line once it is in hand. */
-const RELATIONS: { kind: Constraint['kind']; icon: KeyIconName; label: string }[] = [
-  { kind: 'coincident', icon: 'coincident', label: 'Coincident' },
-  { kind: 'horizontal', icon: 'horizontal', label: 'Horizontal' },
-  { kind: 'vertical', icon: 'vertical', label: 'Vertical' },
-  { kind: 'parallel', icon: 'parallel', label: 'Parallel' },
-  { kind: 'perpendicular', icon: 'perpendicular', label: 'Perpendicular' },
-  { kind: 'tangent', icon: 'tangent', label: 'Tangent' },
-  { kind: 'concentric', icon: 'concentric', label: 'Concentric' },
-  { kind: 'equal', icon: 'equal', label: 'Equal' },
-  { kind: 'symmetric', icon: 'symmetric', label: 'Symmetric' },
+const RELATIONS: { kind: Constraint['kind']; icon: KeyIconName; labelKey: string; titleKey: string }[] = [
+  { kind: 'coincident', icon: 'coincident', labelKey: 'rev.sketch.rel.coincident', titleKey: 'rev.sketch.rel.coincidentTitle' },
+  { kind: 'horizontal', icon: 'horizontal', labelKey: 'rev.sketch.rel.horizontal', titleKey: 'rev.sketch.rel.horizontalTitle' },
+  { kind: 'vertical', icon: 'vertical', labelKey: 'rev.sketch.rel.vertical', titleKey: 'rev.sketch.rel.verticalTitle' },
+  { kind: 'parallel', icon: 'parallel', labelKey: 'rev.sketch.rel.parallel', titleKey: 'rev.sketch.rel.parallelTitle' },
+  { kind: 'perpendicular', icon: 'perpendicular', labelKey: 'rev.sketch.rel.perpendicular', titleKey: 'rev.sketch.rel.perpendicularTitle' },
+  { kind: 'tangent', icon: 'tangent', labelKey: 'rev.sketch.rel.tangent', titleKey: 'rev.sketch.rel.tangentTitle' },
+  { kind: 'concentric', icon: 'concentric', labelKey: 'rev.sketch.rel.concentric', titleKey: 'rev.sketch.rel.concentricTitle' },
+  { kind: 'equal', icon: 'equal', labelKey: 'rev.sketch.rel.equal', titleKey: 'rev.sketch.rel.equalTitle' },
+  { kind: 'symmetric', icon: 'symmetric', labelKey: 'rev.sketch.rel.symmetric', titleKey: 'rev.sketch.rel.symmetricTitle' },
 ]
 
 /** The ways each of the shape tools draws: pictures in the strip that opens
  *  on the tool's key, the one chosen last on the key itself — and what each
  *  click of the way asks for, on the hint line. */
-interface DrawMode { id: string; icon: KeyIconName; label: string; title: string; clicks: string[] }
+interface DrawMode { id: string; icon: KeyIconName; labelKey: string; titleKey: string; clicks: string[] }
 const DRAW_MODES: { [K in keyof DrawModes]: (DrawMode & { id: DrawModes[K] })[] } = {
   rectangle: [
-    { id: 'corners', icon: 'rectangle', label: 'Corner rectangle', title: 'Two opposite corners', clicks: ['Click one corner.', 'Click the opposite corner.'] },
-    { id: 'center', icon: 'rectangleCenter', label: 'Centre rectangle', title: 'The centre, then a corner — the rectangle stays about its centre, a point where its construction diagonals cross', clicks: ['Click the centre.', 'Click a corner.'] },
-    { id: 'threePoint', icon: 'rectangleThreePoint', label: '3-point rectangle', title: 'The two ends of one side, then where the opposite side lies — a rectangle at any angle', clicks: ['Click one end of a side.', 'Click the other end of that side.', 'Click where the opposite side lies.'] },
+    { id: 'corners', icon: 'rectangle', labelKey: 'rev.sketch.mode.rectCorners', titleKey: 'rev.sketch.mode.rectCornersTitle', clicks: ['Click one corner.', 'Click the opposite corner.'] },
+    { id: 'center', icon: 'rectangleCenter', labelKey: 'rev.sketch.mode.rectCenter', titleKey: 'rev.sketch.mode.rectCenterTitle', clicks: ['Click the centre.', 'Click a corner.'] },
+    { id: 'threePoint', icon: 'rectangleThreePoint', labelKey: 'rev.sketch.mode.rectThreePoint', titleKey: 'rev.sketch.mode.rectThreePointTitle', clicks: ['Click one end of a side.', 'Click the other end of that side.', 'Click where the opposite side lies.'] },
   ],
   circle: [
-    { id: 'center', icon: 'circle', label: 'Centre circle', title: 'The centre, then a point on the rim', clicks: ['Click the centre.', 'Click a point on the rim.'] },
-    { id: 'twoPoint', icon: 'circleTwoPoint', label: '2-point circle', title: 'The two ends of a diameter', clicks: ['Click one end of a diameter.', 'Click the other end.'] },
-    { id: 'threePoint', icon: 'circleThreePoint', label: '3-point circle', title: 'Three points on the rim', clicks: ['Click a point on the rim — 1 of 3.', 'Click a point on the rim — 2 of 3.', 'Click a point on the rim — 3 of 3.'] },
+    { id: 'center', icon: 'circle', labelKey: 'rev.sketch.mode.circleCenter', titleKey: 'rev.sketch.mode.circleCenterTitle', clicks: ['Click the centre.', 'Click a point on the rim.'] },
+    { id: 'twoPoint', icon: 'circleTwoPoint', labelKey: 'rev.sketch.mode.circleTwoPoint', titleKey: 'rev.sketch.mode.circleTwoPointTitle', clicks: ['Click one end of a diameter.', 'Click the other end.'] },
+    { id: 'threePoint', icon: 'circleThreePoint', labelKey: 'rev.sketch.mode.circleThreePoint', titleKey: 'rev.sketch.mode.circleThreePointTitle', clicks: ['Click a point on the rim — 1 of 3.', 'Click a point on the rim — 2 of 3.', 'Click a point on the rim — 3 of 3.'] },
   ],
   arc: [
-    { id: 'threePoint', icon: 'arc', label: '3-point arc', title: 'The start, the end, then a point the arc passes through', clicks: ['Click the start.', 'Click the end.', 'Click a point the arc passes through.'] },
-    { id: 'center', icon: 'arcCenter', label: 'Centre arc', title: 'The centre, the start, then where it ends — the shorter way round; a longer arc is drawn through three points', clicks: ['Click the centre.', 'Click the start — how far it lies is the radius.', 'Click where it ends — it runs the shorter way round.'] },
+    { id: 'threePoint', icon: 'arc', labelKey: 'rev.sketch.mode.arcThreePoint', titleKey: 'rev.sketch.mode.arcThreePointTitle', clicks: ['Click the start.', 'Click the end.', 'Click a point the arc passes through.'] },
+    { id: 'center', icon: 'arcCenter', labelKey: 'rev.sketch.mode.arcCenter', titleKey: 'rev.sketch.mode.arcCenterTitle', clicks: ['Click the centre.', 'Click the start — how far it lies is the radius.', 'Click where it ends — it runs the shorter way round.'] },
   ],
   polygon: [
-    { id: 'inscribed', icon: 'polygon', label: 'Inscribed polygon', title: 'The centre, then a corner — the corners lie on the construction circle', clicks: ['Click the centre.', 'Click a corner.'] },
-    { id: 'circumscribed', icon: 'polygonOutside', label: 'Circumscribed polygon', title: 'The centre, then the middle of a side — the sides touch the construction circle, whose diameter is the width across flats', clicks: ['Click the centre.', 'Click the middle of a side.'] },
+    { id: 'inscribed', icon: 'polygon', labelKey: 'rev.sketch.mode.polyInscribed', titleKey: 'rev.sketch.mode.polyInscribedTitle', clicks: ['Click the centre.', 'Click a corner.'] },
+    { id: 'circumscribed', icon: 'polygonOutside', labelKey: 'rev.sketch.mode.polyCircumscribed', titleKey: 'rev.sketch.mode.polyCircumscribedTitle', clicks: ['Click the centre.', 'Click the middle of a side.'] },
   ],
 }
 
@@ -108,6 +110,7 @@ const FLYOUT_CLOSE_MS = 180
  * way picked takes the tool up in that way and becomes the key's picture.
  */
 function ShapeToolKey({ shape, label, title, inHand, onPress }: { shape: keyof DrawModes; label: string; title: string; inHand: boolean; onPress: () => void }) {
+  const { t } = useT()
   const current = useRePrefs((s) => s.drawModes[shape])
   const modes: DrawMode[] = DRAW_MODES[shape]
   const mode = modes.find((m) => m.id === current) ?? modes[0]
@@ -166,8 +169,8 @@ function ShapeToolKey({ shape, label, title, inHand, onPress }: { shape: keyof D
               aria-checked={mode.id === m.id}
               className={mode.id === m.id ? 'on' : undefined}
               data-test={`sketch-mode-${m.id}`}
-              title={`${m.label} — ${m.title}`}
-              aria-label={m.label}
+              title={`${t(m.labelKey)} — ${t(m.titleKey)}`}
+              aria-label={t(m.labelKey)}
               onClick={() => {
                 // A way chosen half way through starts the shape afresh.
                 useRePrefs.getState().setDrawMode(shape, m.id as never)
@@ -183,9 +186,6 @@ function ShapeToolKey({ shape, label, title, inHand, onPress }: { shape: keyof D
     </div>
   )
 }
-
-const DIMENSION_TITLE =
-  'Dimension (D) — click a line for its length, an arc for its radius, a circle for its diameter (Ø — typed as R… it goes by the radius instead); click a second piece for what lies between the two: the distance between parallel lines, the angle between others, the distance from an end or a centre to a line or to another, or to one of the part’s coordinate planes (the amber lines named XY, YZ, ZX). A line’s middle and a circle’s or an arc’s quadrants are points to pick too. The number then follows the cursor: click where it goes, and type the value; Escape takes it back. Between two points, pull the number above or below them for the distance along X (ΔX), beside them for along Y (ΔY), anywhere else for straight across. With pieces selected, the key dimensions those.'
 
 function constraintLabel(c: Constraint, sketch: Sketch): string {
   const name = (id: number) => {
@@ -422,6 +422,7 @@ function PatternBox({ spec, selected }: { spec: SketchPatternSpec; selected: num
 }
 
 export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null }) {
+  const { t, lang } = useT()
   const draft = useReverse((s) => s.sketchDraft)
   const chainCount = useReverse((s) => s.chainCount)
   const chainsStatus = useReverse((s) => s.chainsStatus)
@@ -550,10 +551,18 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
             : null)
 
   const finishKey = (testId: string) => (
-    <button className="primary block" data-test={testId} title="Finish the sketch — Enter or a middle click does the same. With nothing drawn, nothing is made." onClick={() => re.getState().commitSketch()}>
-      Finish sketch
-    </button>
+    <div className="toolrow sketch-action-row">
+      <button className="primary" data-test={testId} title={t('rev.sketch.finishTitle')} onClick={() => re.getState().commitSketch()}>
+        {t('rev.sketch.finish')}
+      </button>
+      <button data-test={`${testId}-cancel`} title={t('rev.sketch.discardTitle')} onClick={() => re.getState().discardSketch()}>
+        {t('rev.common.cancel')}
+      </button>
+    </div>
   )
+
+  const planeDesc = describePlaneRef(draft.plane, { sections, elements }, len.units)
+  const planeLabel = lang === 'en' ? planeDesc : formatPlaneLabelZh(planeDesc)
 
   return (
     <div className="draftbox" data-test="sketch-editor" ref={boxRef}>
@@ -596,14 +605,32 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
       <BuildSays featureId={draft.featureId} />
 
       <p className="hint" data-test="sketch-plane">
-        On {describePlaneRef(draft.plane, { sections, elements }, len.units)}
-        {chainsStatus === 'ready' && ` · ${chainCount} slice chain${chainCount === 1 ? '' : 's'}`}
+        {t('rev.sketch.onPlane', { plane: planeLabel })}
+        {chainsStatus === 'ready' && (chainCount === 1 ? t('rev.sketch.sliceChainOne') : t('rev.sketch.sliceChainMany', { count: chainCount }))}
       </p>
       {planeTakesOffset(draft.plane) && (
-        <label className="field" data-test="sketch-offset" title={draft.plane.kind === 'world' ? 'Where the coordinate plane lies along its axis — a number, or an expression over the parameters the sketch then follows' : 'How far the sketch stands off its plane, along the plane’s normal — out of a face is positive. A number, or an expression over the parameters'}>
-          <span>{draft.plane.kind === 'world' ? `Plane at ${draft.plane.axis.toUpperCase()} =` : 'Offset'}</span>
-          <ExprInput value={planeOffset(draft.plane)} expr={draft.exprs?.offset} kind="length" unit={len.word()} testId="sketch-offset-input" onCommit={(v, expr) => re.getState().setSketchOffset(v, expr)} />
-        </label>
+        <>
+          <label className="field" data-test="sketch-offset" title={draft.plane.kind === 'world' ? 'Where the coordinate plane lies along its axis — a number, or an expression over the parameters the sketch then follows' : 'How far the sketch stands off its plane, along the plane’s normal — out of a face is positive. A number, or an expression over the parameters'}>
+            <span>{draft.plane.kind === 'world' ? `Plane at ${draft.plane.axis.toUpperCase()} =` : 'Offset'}</span>
+            <ExprInput value={planeOffset(draft.plane)} expr={draft.exprs?.offset} kind="length" unit={len.word()} testId="sketch-offset-input" onCommit={(v, expr) => re.getState().setSketchOffset(v, expr)} />
+          </label>
+          <div className="sketch-offset-nudges" data-test="sketch-offset-nudges">
+            {([-2, -0.5, 0.5, 2] as const).map((delta) => (
+              <button
+                key={delta}
+                type="button"
+                data-test={`sketch-offset-nudge-${delta}`}
+                onClick={() => {
+                  const next = Math.round((planeOffset(draft.plane) + delta) * 1000) / 1000
+                  re.getState().setSketchOffset(next)
+                }}
+              >
+                {delta > 0 ? `+${delta}` : `${delta}`}
+              </button>
+            ))}
+          </div>
+          <p className="hint sketch-offset-tip">{t('rev.sketch.offsetTip', { unit: len.word() })}</p>
+        </>
       )}
 
       <label className="field" data-test="sketch-level" title="Cut the scan this far off the sketch’s plane, along its normal, and fit that level’s outline into this sketch — another height of a stacked part. Fit all chains then lands on the pieces already drawn: a wall they have is not fitted again, and the new walls end on theirs. 0 cuts at the plane (a face’s a hair inside it).">
@@ -635,7 +662,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
           className="withicon"
           data-test="sketch-fit-all"
           disabled={chainsStatus !== 'ready' || unfitted <= 0}
-          title="Cut every slice chain into lines and arcs, each with its slice points behind it"
+          title={t('rev.sketch.fitAllTitle')}
           onClick={() => {
             const chains = chainsOf()
             if (chains) re.getState().autoFit(chains.chains, 'all', useRePrefs.getState().fitOptions, SHARE_MM)
@@ -648,7 +675,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
           className="withicon"
           data-test="sketch-infer"
           disabled={fittedCount === 0}
-          title={`Join neighbouring ends within ${len.fmt(CORNER_GAP_MM, 0)}, with a tangency where a line meets an arc`}
+          title={t('rev.sketch.inferTitle', { gap: len.fmt(CORNER_GAP_MM, 0) })}
           onClick={() => re.getState().inferAllCorners()}
         >
           <Icon name="inferCorners" size={18} />
@@ -658,7 +685,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
           className="withicon"
           data-test="sketch-close"
           disabled={fittedCount === 0}
-          title="Bridge every gap left open along the fitted chains"
+          title={t('rev.sketch.closeTitle')}
           onClick={() => re.getState().closeAll()}
         >
           <Icon name="closeChain" size={18} />
@@ -670,7 +697,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
         data-test="sketch-fit-options"
         aria-haspopup="dialog"
         aria-expanded={fitOptionsOpen}
-        title="How fine the slice is cut, the fit tolerance, corners joined, lines laid along the axes — in a window of its own; a change there refits the chains"
+        title={t('rev.sketch.fitOptionsTitle')}
         onClick={() => setFitOptionsOpen((on) => !on)}
       >
         Fit options…
@@ -678,35 +705,37 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
       <FitOptionsModal open={fitOptionsOpen} onClose={() => setFitOptionsOpen(false)} chainsOf={chainsOf} />
 
       <div className="iconrow" data-test="sketch-tools">
-        {TOOLS.map((t) =>
-          isShapeTool(t.id) ? (
-            <ShapeToolKey key={t.id} shape={t.id} label={t.label} title={t.title} inHand={draft.tool === t.id} onPress={() => re.getState().setSketchTool(t.id)} />
+        {TOOLS.map((tool) => {
+          const toolLabel = t(tool.labelKey)
+          const toolTitle = t(tool.titleKey)
+          return isShapeTool(tool.id) ? (
+            <ShapeToolKey key={tool.id} shape={tool.id} label={toolLabel} title={toolTitle} inHand={draft.tool === tool.id} onPress={() => re.getState().setSketchTool(tool.id)} />
           ) : (
           <button
-            key={t.id}
-            data-test={`sketch-tool-${t.id}`}
-            className={draft.tool === t.id ? 'on' : undefined}
-            aria-pressed={draft.tool === t.id}
-            title={`${t.label} — ${t.title}`}
-            aria-label={t.label}
+            key={tool.id}
+            data-test={`sketch-tool-${tool.id}`}
+            className={draft.tool === tool.id ? 'on' : undefined}
+            aria-pressed={draft.tool === tool.id}
+            title={`${toolLabel} — ${toolTitle}`}
+            aria-label={toolLabel}
             onClick={() => {
               // A corner tool on two lines already selected works on those;
               // pressed again while in hand it is put down.
-              const corner = t.id === 'fillet' || t.id === 'chamfer'
-              if (corner && draft.selection.length === 2 && draft.tool !== t.id) return t.id === 'fillet' ? re.getState().filletSelected() : re.getState().chamferSelected()
-              re.getState().setSketchTool(corner && draft.tool === t.id ? 'select' : t.id)
+              const corner = tool.id === 'fillet' || tool.id === 'chamfer'
+              if (corner && draft.selection.length === 2 && draft.tool !== tool.id) return tool.id === 'fillet' ? re.getState().filletSelected() : re.getState().chamferSelected()
+              re.getState().setSketchTool(corner && draft.tool === tool.id ? 'select' : tool.id)
             }}
           >
-            <KeyIcon name={t.icon} size={22} />
+            <KeyIcon name={tool.icon} size={22} />
           </button>
-          ),
-        )}
+          )
+        })}
         <button
           data-test="sketch-grid-snap"
           className={gridSnap ? 'on' : undefined}
           aria-pressed={gridSnap}
-          aria-label="Snap to grid"
-          title="Snap to grid — drawn and dragged points snap to the grid as well as to ends, the slice and pieces — off, the grid is only there to read against"
+          aria-label={t('rev.sketch.gridSnap')}
+          title={t('rev.sketch.gridSnapTitle')}
           onClick={() => useRePrefs.getState().setGridSnap(!gridSnap)}
         >
           <Icon name="gridSnap" size={22} />
@@ -715,8 +744,8 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
           data-test="sketch-show-relations"
           className={showRelations ? 'on' : undefined}
           aria-pressed={showRelations}
-          aria-label="Show relations"
-          title="Show relations — draw every relation beside its piece as a glyph. Off, only the one selected in the list below is drawn; the dimensions are always shown"
+          aria-label={t('rev.sketch.showRelations')}
+          title={t('rev.sketch.showRelationsTitle')}
           onClick={() => useRePrefs.getState().setSketchRelations(!showRelations)}
         >
           <Icon name={showRelations ? 'eye' : 'eyeOff'} size={22} />
@@ -766,7 +795,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
           data-test="sketch-dimension"
           className={draft.tool === 'dimension' ? 'on' : undefined}
           aria-pressed={draft.tool === 'dimension'}
-          title={DIMENSION_TITLE}
+          title={t('rev.sketch.dimensionTitle')}
           aria-label="Dimension"
           onClick={() => (hasSelection ? re.getState().dimensionSelection() : re.getState().setSketchTool(draft.tool === 'dimension' ? 'select' : 'dimension'))}
         >
@@ -780,8 +809,8 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
               data-test={`sketch-rel-${r.kind}`}
               className={armed ? 'on' : undefined}
               aria-pressed={armed}
-              title={r.label}
-              aria-label={r.label}
+              title={t(r.titleKey)}
+              aria-label={t(r.labelKey)}
               onClick={() => (hasSelection && !armed ? re.getState().addRelation(r.kind) : armed ? re.getState().setSketchTool('select') : re.getState().armRelation(r.kind))}
             >
               <KeyIcon name={r.icon} size={20} />
@@ -790,22 +819,22 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
         })}
       </div>
       <div className="iconrow" data-test="sketch-edit">
-        <button data-test="sketch-delete" disabled={!hasSelection} aria-label="Delete" title="Delete the selected pieces" onClick={() => re.getState().deleteSelected()}>
+        <button data-test="sketch-delete" disabled={!hasSelection} aria-label={t('rev.sketch.edit.delete')} title={t('rev.sketch.edit.deleteTitle')} onClick={() => re.getState().deleteSelected()}>
           <Icon name="del" size={22} />
         </button>
-        <button data-test="sketch-sharpen" disabled={!hasSelection} aria-label="Sharp corner" title="Sharp corner — Remove the selected fillet arc or chamfer line and carry its two lines to the corner" onClick={() => re.getState().sharpenSelected()}>
+        <button data-test="sketch-sharpen" disabled={!hasSelection} aria-label={t('rev.sketch.edit.sharpen')} title={t('rev.sketch.edit.sharpenTitle')} onClick={() => re.getState().sharpenSelected()}>
           <Icon name="sharpCorner" size={22} />
         </button>
-        <button data-test="sketch-fix" disabled={!hasSelection} aria-label="Fix" title="Fix — Lock the selected pieces where they are" onClick={() => re.getState().toggleFixedSelected()}>
+        <button data-test="sketch-fix" disabled={!hasSelection} aria-label={t('rev.sketch.edit.fix')} title={t('rev.sketch.edit.fixTitle')} onClick={() => re.getState().toggleFixedSelected()}>
           <Icon name="fix" size={22} />
         </button>
-        <button data-test="sketch-construction" disabled={!hasSelection} aria-label="Construction" title="Construction — Construction geometry takes no part in the regions — an axis to revolve about, a mirror line" onClick={() => re.getState().toggleConstructionSelected()}>
+        <button data-test="sketch-construction" disabled={!hasSelection} aria-label={t('rev.sketch.edit.construction')} title={t('rev.sketch.edit.constructionTitle')} onClick={() => re.getState().toggleConstructionSelected()}>
           <Icon name="construction" size={22} />
         </button>
-        <button data-test="sketch-pattern" disabled={!hasSelection} className={draft.pattern ? 'on' : undefined} aria-pressed={Boolean(draft.pattern)} aria-label="Pattern" title="Pattern — Repeat the selected pieces in a row, a grid or round a centre. Each copy is a piece of its own and keeps the relations and dimensions the pieces have among themselves" onClick={() => (draft.pattern ? re.getState().cancelSketchPattern() : re.getState().openSketchPattern())}>
+        <button data-test="sketch-pattern" disabled={!hasSelection} className={draft.pattern ? 'on' : undefined} aria-pressed={Boolean(draft.pattern)} aria-label={t('rev.sketch.edit.pattern')} title={t('rev.sketch.edit.patternTitle')} onClick={() => (draft.pattern ? re.getState().cancelSketchPattern() : re.getState().openSketchPattern())}>
           <KeyIcon name="sketchPattern" size={22} />
         </button>
-        <button data-test="sketch-align" disabled={!oneLine} aria-label="Align" title="Align — Turn the sheet so the selected line lies along its X axis — a crooked edge of the scan becomes the horizontal the rest is drawn against. Nothing moves on the part." onClick={() => re.getState().alignToSelected()}>
+        <button data-test="sketch-align" disabled={!oneLine} aria-label={t('rev.sketch.edit.align')} title={t('rev.sketch.edit.alignTitle')} onClick={() => re.getState().alignToSelected()}>
           <Icon name="alignSheet" size={22} />
         </button>
       </div>
@@ -904,7 +933,7 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
         <div className="dro-label">
           <span>Sketch</span>
           <span data-test="sketch-counts">
-            {sketch.entities.length} piece{sketch.entities.length === 1 ? '' : 's'} · {found} region{found === 1 ? '' : 's'}
+            {`${sketch.entities.length} piece${sketch.entities.length === 1 ? '' : 's'} · ${found} region${found === 1 ? '' : 's'}`}
             {report && report.underConstrained.length > 0 && (
               <span data-test="sketch-loose" title="Pieces a relation or dimension does not pin down yet — drawn in the loose colour on the sheet; the rest in the constrained colour">
                 {' '}· {report.underConstrained.length} loose
@@ -924,18 +953,66 @@ export function SketchEditor({ chainsOf }: { chainsOf: () => SketchChains | null
       </div>
       {found > 0 && (
         <div className="toolrow" data-test="sketch-feature-keys">
-          <button className="primary withicon" data-test="sketch-extrude" title="Finish the sketch and extrude every region of it — the body shows as a ghost with arrows to drag; a click on a region lets it go" onClick={() => re.getState().finishAndExtrude()}>
+          <button className="primary withicon" data-test="sketch-extrude" title={t('rev.sketch.extrudeTitle')} onClick={() => re.getState().finishAndExtrude()}>
             <Icon name="extrude" size={18} />
-            Extrude
+            {t('rev.panel.btn.extrude')}
           </button>
-          <button className="primary withicon" data-test="sketch-revolve" title="Finish the sketch and revolve every region of it about an axis picked next" onClick={() => re.getState().finishAndRevolve()}>
+          <button className="primary withicon" data-test="sketch-revolve" title={t('rev.sketch.revolveTitle')} onClick={() => re.getState().finishAndRevolve()}>
             <Icon name="revolve" size={18} />
-            Revolve
+            {t('rev.panel.btn.revolve')}
           </button>
         </div>
       )}
 
       {finishKey('sketch-finish')}
+    </div>
+  )
+}
+
+/** Top-center floating status pill shown over the 2D/3D canvas while in Sketch Mode. */
+export function SketchStatusPill({ onAlignView }: { onAlignView?: () => void }) {
+  const { t, lang } = useT()
+  const draft = useReverse((s) => s.sketchDraft)
+  const sections = useStore((s) => s.sections)
+  const elements = useStore((s) => s.elements)
+  const len = useLength()
+  if (!draft) return null
+  const planeDesc = describePlaneRef(draft.plane, { sections, elements }, len.units)
+  const planeLabel = lang === 'en' ? planeDesc : formatPlaneLabelZh(planeDesc)
+  return (
+    <div className="sketch-status-pill" data-test="sketch-status-pill">
+      <span className="sketch-status-text">
+        {t('rev.sketch.pillPrefix')}
+        <strong className="sketch-status-plane">{planeLabel}</strong>
+        {t('rev.sketch.pillSuffix')}
+      </span>
+      <div className="sketch-status-actions">
+        {onAlignView && (
+          <button
+            type="button"
+            data-test="sketch-pill-align"
+            title={t('rev.sketch.pillAlignTitle')}
+            onClick={onAlignView}
+          >
+            {t('rev.sketch.pillAlign')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="primary"
+          data-test="sketch-pill-finish"
+          onClick={() => useReverse.getState().commitSketch()}
+        >
+          {t('rev.sketch.finish')}
+        </button>
+        <button
+          type="button"
+          data-test="sketch-pill-cancel"
+          onClick={() => useReverse.getState().discardSketch()}
+        >
+          {t('rev.common.cancel')}
+        </button>
+      </div>
     </div>
   )
 }

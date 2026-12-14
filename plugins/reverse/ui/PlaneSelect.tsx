@@ -3,25 +3,29 @@
 // planes, the sections, the measured planes and the planes the features
 // made, the one under the pointer shown on the part.
 
+import { type Lang, useT } from '../../../src/i18n'
 import { useStore } from '../../../src/state/store'
 import { RefPicker } from '../../../src/ui/RefPicker'
 import { type PlaneRef } from '../core/features'
 import { coordinatePlaneOffers, worldPlaneKey } from '../core/resolve'
 import { useReverse } from '../state/reStore'
+import { formatPlaneLabelZh } from './formatCadErrorZh'
 
 /** The planes a sketch can lie on, or an extrusion reach to. */
-function planeOptions(): { key: string; label: string; ref: PlaneRef; group: string }[] {
+function planeOptions(t: (key: string) => string, lang: Lang): { key: string; label: string; ref: PlaneRef; group: string }[] {
   const store = useStore.getState()
   const out: { key: string; label: string; ref: PlaneRef; group: string }[] = []
-  for (const sec of store.sections) out.push({ key: `section:${sec.id}`, label: sec.name, ref: { kind: 'section', id: sec.id }, group: 'Sections' })
+  for (const sec of store.sections) out.push({ key: `section:${sec.id}`, label: sec.name, ref: { kind: 'section', id: sec.id }, group: t('rev.plane.groupSections') })
   for (const el of store.elements) {
-    if (el.fit?.kind === 'plane') out.push({ key: `plane:${el.id}`, label: el.name, ref: { kind: 'plane', id: el.id }, group: 'Planes' })
+    if (el.fit?.kind === 'plane') out.push({ key: `plane:${el.id}`, label: el.name, ref: { kind: 'plane', id: el.id }, group: t('rev.plane.groupPlanes') })
   }
   // The coordinate planes: through the part's centre while it sits where
   // the scanner left it — at the origin they would miss it — and at zero,
   // the part's own, once it is aligned or there is no scan.
   const hasScan = store.fileName !== null
-  for (const o of coordinatePlaneOffers({ centre: hasScan ? store.modelCenter : null, atZero: !hasScan || store.appliedAlignment !== null })) out.push({ key: o.key, label: o.label, ref: o.ref, group: 'Coordinate planes' })
+  for (const o of coordinatePlaneOffers({ centre: hasScan ? store.modelCenter : null, atZero: !hasScan || store.appliedAlignment !== null })) {
+    out.push({ key: o.key, label: lang === 'en' ? o.label : formatPlaneLabelZh(o.label), ref: o.ref, group: t('rev.plane.groupCoord') })
+  }
   return out
 }
 
@@ -33,7 +37,8 @@ function planeKey(ref: PlaneRef): string {
  *  plane as a sheet through the scan with its name — so "Plane 2" is a
  *  place, not a label. The chosen plane stays shown while the box is open. */
 export function PlaneSelect({ value, testId, placeholder, onChange }: { value: PlaneRef | null; testId: string; placeholder: string; onChange: (ref: PlaneRef) => void }) {
-  const options = planeOptions()
+  const { t, lang } = useT()
+  const options = planeOptions(t, lang)
   const re = useReverse
   const hint = (key: string | null) => {
     const o = key ? options.find((x) => x.key === key) : undefined

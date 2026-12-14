@@ -11,7 +11,8 @@
 // on the bodies heads its readings with the part it is on — its name, the
 // components it is in — and keys to hide it or every other part.
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { type I18nParams, type Lang, t as translate, useT } from '../../../src/i18n'
 import { frameOnFace, movableFace, partialRound } from '../core/features'
 import { worldPlaneName } from '../../../src/core/section/frame'
 import { projectFaceOutline } from '../core/project'
@@ -28,22 +29,25 @@ import { commonFolder, folderOf } from '../core/bodyFolders'
 import type { FaceInfo } from '../core/build'
 import { folderPathText, isolateBodies, othersHidden } from './BodyList'
 import { pinNoteOnItems, useNotesOn } from '../app/useNotePins'
+import { formatBodyNameZh, formatFeatureNameZh, formatPlaneLabelZh } from './formatCadErrorZh'
 
 /** What the status line says as a sketch opens on a plane — from a chip or
  *  from the panel's Sketch on list. */
-export const SKETCH_STARTED = 'Fit the slice chains, or draw the profile with the tools, then create the sketch.'
+export function sketchStartedText(): string {
+  return translate('rev.chips.sketchStarted')
+}
 
 /** The picture a chip carries — the feature key's own. */
 const CHIP_ICON: Record<string, KeyIconName> = { note: 'note', 'move-body': 'moveBody', edit: 'edit', 'extrude-face': 'extrude', 'move-face': 'moveFace', 'delete-face': 'deleteFace', snap: 'moveFace', draft: 'draft', extrude: 'extrude', revolve: 'revolve', 'revolve-about': 'revolve', hole: 'hole', extract: 'extract', 'sketch-here': 'sketch', 'sketch-on': 'sketch', shell: 'shell', mirror: 'mirror', fillet: 'fillet', chamfer: 'chamfer', 'hide-plane': 'eyeOff', clearance: 'dimDistance' }
 
 /** The chip that moves the bodies picked — or copies them, the box's
  *  tick — by the gizmo or by numbers. */
-function moveChip(bodies: number[]): { key: string; label: string; title: string; run: () => void } {
+function moveChip(bodies: number[], t: (key: string, params?: I18nParams) => string): { key: string; label: string; title: string; run: () => void } {
   const one = bodies.length === 1
   return {
     key: 'move-body',
-    label: one ? 'Move body' : 'Move bodies',
-    title: `Move or turn ${one ? 'this body' : 'these bodies'} — drag the arrows and rings on the part, or type the distances and angles; tick Copy to move a copy instead`,
+    label: one ? t('rev.chips.moveBody') : t('rev.chips.moveBodies'),
+    title: one ? t('rev.chips.moveBodyTitle') : t('rev.chips.moveBodiesTitle'),
     run: () => useReverse.getState().startFeature('moveBody', { bodies }),
   }
 }
@@ -57,65 +61,69 @@ function deleteGroup(bodyId: number, face: FaceInfo): FaceInfo[] {
 }
 
 /** What the chips say for each kind of thing picked. */
-function chipsFor(sel: ReSelection): { key: string; label: string; title: string; run: () => void }[] {
+function chipsFor(sel: ReSelection, t: (key: string, params?: I18nParams) => string, lang: Lang): { key: string; label: string; title: string; run: () => void }[] {
   const re = useReverse.getState
   switch (sel.kind) {
     case 'region':
       return [
-        { key: 'extrude', label: 'Extrude', title: 'Extrude this profile — the ghost and its arrows appear on the part', run: () => re().startExtrude(sel.sketchId, [sel.key]) },
-        { key: 'revolve', label: 'Revolve', title: 'Revolve this profile about an axis picked next', run: () => re().startRevolve(sel.sketchId, [sel.key]) },
+        { key: 'extrude', label: t('rev.chips.extrude'), title: t('rev.chips.extrudeRegionTitle'), run: () => re().startExtrude(sel.sketchId, [sel.key]) },
+        { key: 'revolve', label: t('rev.chips.revolve'), title: t('rev.chips.revolveRegionTitle'), run: () => re().startRevolve(sel.sketchId, [sel.key]) },
       ]
     case 'element': {
       const fit = useStore.getState().elements.find((e) => e.id === sel.id)?.fit
       const hasBody = re().bodies.length > 0
       const chips: { key: string; label: string; title: string; run: () => void }[] = []
       if (fit && (fit.kind === 'line' || fit.kind === 'cylinder' || fit.kind === 'cone' || fit.kind === 'circle')) {
-        chips.push({ key: 'revolve-about', label: 'Revolve about this', title: `Revolve the last sketch's profile about ${sel.name}`, run: () => re().startRevolve(null, null, { kind: 'element', id: sel.id }) })
+        chips.push({ key: 'revolve-about', label: t('rev.chips.revolveAboutAxis'), title: t('rev.chips.revolveAboutAxisTitle', { name: sel.name }), run: () => re().startRevolve(null, null, { kind: 'element', id: sel.id }) })
       }
       if (fit && hasBody && (fit.kind === 'cylinder' || fit.kind === 'circle')) {
-        chips.push({ key: 'hole', label: 'Hole', title: `Drill a hole through the body along ${sel.name}`, run: () => re().startFeature('hole', { axis: { kind: 'element', id: sel.id }, radius: fit.radius }) })
+        chips.push({ key: 'hole', label: t('rev.chips.hole'), title: t('rev.chips.holeAlongTitle', { name: sel.name }), run: () => re().startFeature('hole', { axis: { kind: 'element', id: sel.id }, radius: fit.radius }) })
       }
       // A plane is sketched on as it is from the panel's Sketch on list.
       if (fit?.kind === 'plane') {
         chips.push({
           key: 'sketch-on',
-          label: 'Sketch',
-          title: `Start a sketch on ${sel.name}`,
+          label: t('rev.chips.sketch'),
+          title: t('rev.chips.sketchOnTitle', { name: sel.name }),
           run: () => {
-            if (!re().startSketchOn({ kind: 'plane', id: sel.id })) useStore.getState().setError('That plane is not available any more.')
-            else useStore.getState().setStatus(SKETCH_STARTED)
+            if (!re().startSketchOn({ kind: 'plane', id: sel.id })) useStore.getState().setError(t('rev.chips.planeUnavailable'))
+            else useStore.getState().setStatus(sketchStartedText())
           },
         })
       }
       if (fit && (fit.kind === 'plane' || fit.kind === 'cylinder' || fit.kind === 'cone' || fit.kind === 'sphere' || fit.kind === 'torus')) {
-        chips.push({ key: 'extract', label: 'Extract as body', title: `${sel.name} as a solid at its extents, extended as in 3D Measure`, run: () => re().startFeature('extract', { element: sel.id }) })
+        chips.push({ key: 'extract', label: t('rev.chips.extract'), title: t('rev.chips.extractTitle', { name: sel.name }), run: () => re().startFeature('extract', { element: sel.id }) })
       }
       return chips
     }
     case 'coordinatePlane': {
-      const name = worldPlaneName(sel.axis)
+      const rawName = worldPlaneName(sel.axis)
+      const name = lang === 'en' ? rawName : formatPlaneLabelZh(rawName)
       return [
         {
           key: 'sketch-on',
-          label: 'Sketch',
-          title: `Start a sketch on the ${name}`,
+          label: t('rev.chips.sketch'),
+          title: t('rev.chips.sketchOnTitle', { name }),
           run: () => {
-            if (!re().startSketchOn({ kind: 'world', axis: sel.axis, offset: 0 })) useStore.getState().setError('That plane is not available any more.')
-            else useStore.getState().setStatus(SKETCH_STARTED)
+            if (!re().startSketchOn({ kind: 'world', axis: sel.axis, offset: 0 })) useStore.getState().setError(t('rev.chips.planeUnavailable'))
+            else useStore.getState().setStatus(sketchStartedText())
           },
         },
-        { key: 'hide-plane', label: 'Hide', title: `Put the ${name} away — its eye in the body list brings it back`, run: () => re().setPlaneShown(sel.axis, false) },
+        { key: 'hide-plane', label: t('rev.chips.hide'), title: t('rev.chips.hidePlaneTitle', { name }), run: () => re().setPlaneShown(sel.axis, false) },
       ]
     }
     case 'sketchLine':
-      return [{ key: 'revolve-about', label: 'Revolve about this', title: 'Revolve the sketch about this line', run: () => re().startRevolve(sel.sketchId, null, { kind: 'sketchLine', entity: sel.entity }) }]
+      return [{ key: 'revolve-about', label: t('rev.chips.revolveAboutLine'), title: t('rev.chips.revolveAboutLineTitle'), run: () => re().startRevolve(sel.sketchId, null, { kind: 'sketchLine', entity: sel.entity }) }]
     case 'bodyFace': {
       const frame = frameOnFace(sel.face.fingerprint)
       const chips: { key: string; label: string; title: string; run: () => void }[] = []
       // The feature that made the face, opened as its row in the list opens
       // it: a fillet's face goes back to the fillet, a wall to its extrude.
       const maker = re().features.find((f) => f.id === sel.face.fingerprint.origin)
-      if (maker) chips.push({ key: 'edit', label: `Edit ${maker.name}`, title: `Open ${maker.name}, the feature that made this face, to change it`, run: () => openFeatureEditor(maker.id) })
+      if (maker) {
+        const makerName = lang === 'en' ? maker.name : formatFeatureNameZh(maker.name)
+        chips.push({ key: 'edit', label: t('rev.common.editNamed', { name: makerName }), title: t('rev.chips.editMakerTitle', { name: makerName }), run: () => openFeatureEditor(maker.id) })
+      }
       // A round face short of a full turn — a fillet's — is neither resized
       // nor threaded: both need the whole way round.
       const partial = partialRound(sel.face)
@@ -125,8 +133,8 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
       if (frame) {
         chips.push({
           key: 'extrude-face',
-          label: 'Extrude',
-          title: 'Pull this face: drag the arrow out to add to the body, in to cut into it',
+          label: t('rev.chips.extrude'),
+          title: t('rev.chips.extrudeFaceTitle'),
           run: () => {
             const why = re().extrudeFace(sel.bodyId, sel.face)
             if (why) useStore.getState().setError(why)
@@ -134,12 +142,12 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
         })
         chips.push({
           key: 'sketch-here',
-          label: 'Sketch here',
-          title: 'Start a sketch on this face of the body, its outline projected into the sketch',
+          label: t('rev.chips.sketchHere'),
+          title: t('rev.chips.sketchHereTitle'),
           run: () => {
             const { entities, skipped } = projectFaceOutline(sel.edges, frame, sel.bodyId)
             re().startSketch({ kind: 'bodyFace', body: sel.bodyId, face: sel.face.fingerprint, frame }, frame, entities)
-            useStore.getState().setStatus(`Sketch on the face — its outline is projected in${skipped > 0 ? `, all but ${skipped} curved edge${skipped === 1 ? '' : 's'} the sketcher has no piece for` : ''}. Draw on it, or Finish and extrude the outline itself.`)
+            useStore.getState().setStatus(skipped > 0 ? t('rev.chips.sketchOnFaceSkipped', { skipped }) : t('rev.chips.sketchOnFace'))
           },
         })
       }
@@ -148,43 +156,43 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
       if (movableFace(sel.face.fingerprint) && !partial) {
         chips.push({
           key: 'move-face',
-          label: 'Move face',
-          title: sel.face.fingerprint.kind === 'cylinder' ? 'Offset this round face: type how much its radius grows or shrinks — Ctrl+click its ends too to make the whole cylinder longer and wider' : 'Offset this face along its normal by a typed distance — Ctrl+click more faces to move them together',
+          label: t('rev.chips.moveFace'),
+          title: sel.face.fingerprint.kind === 'cylinder' ? t('rev.chips.moveCylFaceTitle') : t('rev.chips.movePlanarFaceTitle'),
           run: () => re().startFeature('moveFace', { body: sel.bodyId, faces: [sel.face] }),
         })
       }
       if (snapFitKind(sel.face.fingerprint) && !partial) {
         chips.push({
           key: 'snap',
-          label: 'Snap to scan',
-          title: 'Move this face onto the scan: click the scan where the face should lie — a plane or a cylinder is fitted there and the face moved to it',
+          label: t('rev.chips.snap'),
+          title: t('rev.chips.snapTitle'),
           run: () => {
             re().startFeature('moveFace', { body: sel.bodyId, faces: [sel.face], snap: true })
-            useStore.getState().setStatus('Now click the scan where this face should lie.')
+            useStore.getState().setStatus(t('rev.chips.snapStatus'))
           },
         })
       }
-      chips.push({ key: 'shell', label: 'Shell', title: 'Hollow the body, this face taken away to open it', run: () => re().startFeature('shell', { body: sel.bodyId, faces: [sel.face] }) })
+      chips.push({ key: 'shell', label: t('rev.chips.shell'), title: t('rev.chips.shellFaceTitle'), run: () => re().startFeature('shell', { body: sel.bodyId, faces: [sel.face] }) })
       chips.push({
         key: 'delete-face',
-        label: 'Delete face',
-        title: 'Take this face off the body and heal the gap — with the rest of the round, the hole or the boss it is part of',
+        label: t('rev.chips.deleteFace'),
+        title: t('rev.chips.deleteFaceTitle'),
         run: () => re().startFeature('deleteFace', { body: sel.bodyId, faces: deleteGroup(sel.bodyId, sel.face) }),
       })
       if (sel.face.fingerprint.kind === 'cylinder' && sel.face.fingerprint.center) {
-        chips.push({ key: 'hole', label: 'Hole', title: 'A hole along this face’s axis', run: () => re().startFeature('hole', { body: sel.bodyId, axis: { kind: 'face', face: sel.face.fingerprint }, radius: sel.face.fingerprint.radius ?? 3 }) })
-        if (!partial) chips.push({ key: 'thread', label: 'Thread', title: 'A modeled screw thread on this round face — a bolt’s on a boss, a nut’s in a bore, the standard size for it to start', run: () => re().startFeature('thread', { body: sel.bodyId, face: sel.face, length: roundFaceLength(sel.face.fingerprint) }) })
+        chips.push({ key: 'hole', label: t('rev.chips.hole'), title: t('rev.chips.holeFaceTitle'), run: () => re().startFeature('hole', { body: sel.bodyId, axis: { kind: 'face', face: sel.face.fingerprint }, radius: sel.face.fingerprint.radius ?? 3 }) })
+        if (!partial) chips.push({ key: 'thread', label: t('rev.chips.thread'), title: t('rev.chips.threadFaceTitle'), run: () => re().startFeature('thread', { body: sel.bodyId, face: sel.face, length: roundFaceLength(sel.face.fingerprint) }) })
       }
-      if (frame) chips.push({ key: 'mirror', label: 'Mirror', title: 'Mirror the body about this face', run: () => re().startFeature('mirror', { body: sel.bodyId, plane: { kind: 'face', face: sel.face.fingerprint } }) })
-      if (frame) chips.push({ key: 'draft', label: 'Draft', title: 'Lean faces of the body about this face as the neutral plane — click the faces to lean next', run: () => re().startFeature('draft', { body: sel.bodyId, neutral: { kind: 'face', face: sel.face.fingerprint } }) })
-      chips.push(moveChip([sel.bodyId]))
+      if (frame) chips.push({ key: 'mirror', label: t('rev.chips.mirror'), title: t('rev.chips.mirrorFaceTitle'), run: () => re().startFeature('mirror', { body: sel.bodyId, plane: { kind: 'face', face: sel.face.fingerprint } }) })
+      if (frame) chips.push({ key: 'draft', label: t('rev.chips.draft'), title: t('rev.chips.draftFaceTitle'), run: () => re().startFeature('draft', { body: sel.bodyId, neutral: { kind: 'face', face: sel.face.fingerprint } }) })
+      chips.push(moveChip([sel.bodyId], t))
       return chips
     }
     case 'bodyEdge':
       return [
-        { key: 'fillet', label: 'Fillet', title: 'Round this edge — the radius is read off the scan', run: () => re().startFeature('fillet', { body: sel.bodyId, edges: [sel.edge] }) },
-        { key: 'chamfer', label: 'Chamfer', title: 'Chamfer this edge', run: () => re().startFeature('chamfer', { body: sel.bodyId, edges: [sel.edge] }) },
-        moveChip([sel.bodyId]),
+        { key: 'fillet', label: t('rev.chips.fillet'), title: t('rev.chips.filletEdgeTitle'), run: () => re().startFeature('fillet', { body: sel.bodyId, edges: [sel.edge] }) },
+        { key: 'chamfer', label: t('rev.chips.chamfer'), title: t('rev.chips.chamferEdgeTitle'), run: () => re().startFeature('chamfer', { body: sel.bodyId, edges: [sel.edge] }) },
+        moveChip([sel.bodyId], t),
       ]
     case 'bodyVertex':
       // A corner is read, not built on.
@@ -199,27 +207,27 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
       if (oneBody && edges.length === sel.items.length) {
         const picked = edges.map((i) => i.edge)
         return [
-          { key: 'fillet', label: 'Fillet', title: `Round these ${picked.length} edges`, run: () => re().startFeature('fillet', { body, edges: picked }) },
-          { key: 'chamfer', label: 'Chamfer', title: `Chamfer these ${picked.length} edges`, run: () => re().startFeature('chamfer', { body, edges: picked }) },
+          { key: 'fillet', label: t('rev.chips.fillet'), title: t('rev.chips.filletEdgesTitle', { count: picked.length }), run: () => re().startFeature('fillet', { body, edges: picked }) },
+          { key: 'chamfer', label: t('rev.chips.chamfer'), title: t('rev.chips.chamferEdgesTitle', { count: picked.length }), run: () => re().startFeature('chamfer', { body, edges: picked }) },
         ]
       }
       // Picks on two bodies: how they stand to each other — and, on two or
       // more, the bodies moved together.
       const two = [...new Set(sel.items.map((i) => i.bodyId))]
-      if (two.length > 2) return [moveChip(two)]
+      if (two.length > 2) return [moveChip(two, t)]
       if (two.length === 2) {
         return [
-          moveChip(two),
+          moveChip(two, t),
           {
             key: 'clearance',
-            label: 'Clearance',
-            title: 'How far apart the two bodies stand at the closest — or how much of them runs into each other',
+            label: t('rev.chips.clearance'),
+            title: t('rev.chips.clearanceTitle'),
             run: () => {
               const s = reverseSession()
               if (!s) return
               s.clearance(two[0], two[1], usePrefs.getState().units).then(
                 (r) => useStore.getState().setStatus(r.text),
-                (e: unknown) => useStore.getState().setError(`The clearance could not be measured: ${e instanceof Error ? e.message : String(e)}`),
+                (e: unknown) => useStore.getState().setError(t('rev.chips.clearanceErr', { msg: e instanceof Error ? e.message : String(e) })),
               )
             },
           },
@@ -228,11 +236,11 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
       if (oneBody && faces.length === sel.items.length) {
         const picked = faces.map((i) => i.face)
         const chips = [
-          { key: 'shell', label: 'Shell', title: `Hollow the body, open at these ${picked.length} faces`, run: () => re().startFeature('shell', { body, faces: picked }) },
-          { key: 'delete-face', label: 'Delete faces', title: `Take these ${picked.length} faces off the body and heal the gap`, run: () => re().startFeature('deleteFace', { body, faces: picked }) },
+          { key: 'shell', label: t('rev.chips.shell'), title: t('rev.chips.shellFacesTitle', { count: picked.length }), run: () => re().startFeature('shell', { body, faces: picked }) },
+          { key: 'delete-face', label: t('rev.chips.deleteFaces'), title: t('rev.chips.deleteFacesTitle', { count: picked.length }), run: () => re().startFeature('deleteFace', { body, faces: picked }) },
         ]
         if (picked.every((f) => movableFace(f.fingerprint) && !partialRound(f))) {
-          chips.unshift({ key: 'move-face', label: 'Move faces', title: `Offset these ${picked.length} faces together by one distance — the flat ones along their normals, the round ones in radius`, run: () => re().startFeature('moveFace', { body, faces: picked }) })
+          chips.unshift({ key: 'move-face', label: t('rev.chips.moveFaces'), title: t('rev.chips.moveFacesTitle', { count: picked.length }), run: () => re().startFeature('moveFace', { body, faces: picked }) })
         }
         return chips
       }
@@ -241,101 +249,196 @@ function chipsFor(sel: ReSelection): { key: string; label: string; title: string
   }
 }
 
-/** The part — or parts — a pick on the bodies is on: named, with the
- *  components it is in, and its eye: hide it, or every other body — a key
- *  that shows them all again once they are — and, for picks on several,
- *  a component made of them. */
-function BodyLine({ ids }: { ids: number[] }) {
+/** Compact header bar for body picks: body dot + concise title on the left,
+ *  small Hide and Details text buttons on the right. */
+function ChipHeader({
+  ids,
+  title,
+  showDetails,
+  onToggleDetails,
+  hasDetails,
+}: {
+  ids: number[]
+  title: string
+  showDetails: boolean
+  onToggleDetails: () => void
+  hasDetails: boolean
+}) {
+  const { t, lang } = useT()
+  const bodies = useReverse((s) => s.bodies)
+  const these = bodies.filter((b) => ids.includes(b.id))
+  const one = these.length === 1 ? these[0] : null
+  const fmtBody = (name: string) => (lang === 'en' ? name : (formatBodyNameZh(name) ?? name))
+  const bodyLabel = one ? fmtBody(one.name) : these.length > 1 ? t('rev.body.nBodies', { count: these.length }) : ''
+  const names = these.map((b) => fmtBody(b.name)).join(t('rev.chips.nameSep'))
+  const re = useReverse.getState
+  return (
+    <div className="chiphead" data-test="chip-body">
+      <div className="chiphead-title">
+        {one && <span className="dot" style={{ background: one.color ?? bodyColor(one.id) }} />}
+        {bodyLabel && (
+          <>
+            <span data-test="chip-body-name">{bodyLabel}</span>
+            <span className="chiphead-sep">·</span>
+          </>
+        )}
+        <span className="chiphead-kind">{title}</span>
+      </div>
+      <div className="chiphead-keys">
+        {these.length > 0 && (
+          <button
+            type="button"
+            className="chiphead-btn"
+            data-test="chip-hide-body"
+            title={one ? t('rev.chips.hideBodyTitle', { name: bodyLabel }) : t('rev.chips.hideBodiesTitle', { names })}
+            onClick={() => {
+              re().setSelection(null)
+              re().setBodiesVisible(ids, false)
+            }}
+          >
+            {t('rev.chips.hide')}
+          </button>
+        )}
+        {hasDetails && (
+          <button
+            type="button"
+            className={'chiphead-btn' + (showDetails ? ' active' : '')}
+            data-test="chip-toggle-details"
+            aria-expanded={showDetails}
+            title={showDetails ? t('rev.chips.collapseDetailsTitle') : t('rev.chips.expandDetailsTitle')}
+            onClick={onToggleDetails}
+          >
+            {t('rev.chips.details')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Secondary body actions shown inside the expanded details drawer. */
+function BodyExtraActions({ ids }: { ids: number[] }) {
+  const { t, lang } = useT()
   const bodies = useReverse((s) => s.bodies)
   const folders = useReverse((s) => s.bodyFolders)
   const these = bodies.filter((b) => ids.includes(b.id))
   if (these.length === 0) return null
   const one = these.length === 1 ? these[0] : null
+  const fmtBody = (name: string) => (lang === 'en' ? name : (formatBodyNameZh(name) ?? name))
   const path = one ? folderPathText(folders, folderOf(folders, one.id)?.id ?? null) : ''
-  const names = these.map((b) => b.name).join(', ')
+  const names = these.map((b) => fmtBody(b.name)).join(t('rev.chips.nameSep'))
   const re = useReverse.getState
   const alone = othersHidden(ids, bodies)
+  const hasButtons = bodies.length > these.length || these.length > 1
+  if (!path && !hasButtons) return null
   return (
-    <div className="chipbody" data-test="chip-body">
-      {one && <span className="dot" style={{ background: one.color ?? bodyColor(one.id) }} />}
-      <span className="chipbody-name" title={one ? (path ? `${one.name}, in ${path}` : one.name) : names}>
-        <span data-test="chip-body-name">{one ? one.name : `${these.length} bodies`}</span>
-        {path && <small data-test="chip-body-path">in {path}</small>}
-      </span>
-      <span className="chipbody-keys">
-        <button
-          data-test="chip-hide-body"
-          title={one ? `Hide ${one.name} — its eye in the body list brings it back` : `Hide these bodies — ${names}`}
-          onClick={() => {
-            re().setSelection(null)
-            re().setBodiesVisible(ids, false)
-          }}
-        >
-          Hide
-        </button>
-        {bodies.length > these.length && (
-          <button data-test="chip-hide-others" title={alone ? 'Show every body again' : `Hide every body but ${one ? one.name : 'these'}`} onClick={() => (alone ? re().setAllBodiesVisible(true) : isolateBodies(ids))}>
-            {alone ? 'Show all' : 'Hide others'}
-          </button>
-        )}
-        {these.length > 1 && (
-          <button
-            data-test="chip-make-component"
-            title={`Put ${names} into a new component in the body list`}
-            onClick={() => {
-              const id = re().addBodyFolder(commonFolder(re().bodyFolders, { bodies: ids }), { bodies: ids })
-              useStore.getState().setStatus(`${re().bodyFolders.find((f) => f.id === id)?.name ?? 'A component'} holds them now — double-click its name in the body list to name it.`)
-            }}
-          >
-            Make component
-          </button>
-        )}
-      </span>
+    <div className="chipdetails-body">
+      {path && <small data-test="chip-body-path">{t('rev.chips.inPath', { path })}</small>}
+      {hasButtons && (
+        <span className="chipbody-keys">
+          {bodies.length > these.length && (
+            <button
+              type="button"
+              data-test="chip-hide-others"
+              title={alone ? t('rev.body.showAllTitle') : t('rev.chips.hideOthersButTitle', { what: one ? fmtBody(one.name) : t('rev.chips.selectedBodies') })}
+              onClick={() => (alone ? re().setAllBodiesVisible(true) : isolateBodies(ids))}
+            >
+              {alone ? t('rev.body.showAll') : t('rev.body.hideOthers')}
+            </button>
+          )}
+          {these.length > 1 && (
+            <button
+              type="button"
+              data-test="chip-make-component"
+              title={t('rev.chips.makeComponentTitle', { names })}
+              onClick={() => {
+                const id = re().addBodyFolder(commonFolder(re().bodyFolders, { bodies: ids }), { bodies: ids })
+                useStore.getState().setStatus(t('rev.chips.componentCreatedStatus', { name: re().bodyFolders.find((f) => f.id === id)?.name ?? t('rev.chips.newComponentFallback') }))
+              }}
+            >
+              {t('rev.chips.makeComponent')}
+            </button>
+          )}
+        </span>
+      )}
     </div>
   )
 }
 
+/** Primary button priority order for 3D bodyFace radial ring (max 5 + More). */
+const FACE_PRIMARY_ORDER = ['extrude-face', 'sketch-here', 'move-face', 'shell', 'edit'] as const
+const RADIAL_RADIUS_PX = 88
+
+type ChipAction = { key: string; label: string; title: string; run: () => void }
+
+/** Split chips into the primary radial ring (at most 6 slots, reserving the
+ *  6th slot for "More" when overflow exists) and the secondary overflow tray. */
+function splitRadialChips(
+  sel: ReSelection,
+  chips: ChipAction[],
+  hideAction: ChipAction | null,
+): { primary: ChipAction[]; overflow: ChipAction[] } {
+  const all = hideAction ? [...chips, hideAction] : chips
+  if (sel.kind === 'bodyFace') {
+    const primary: ChipAction[] = []
+    const used = new Set<string>()
+    for (const k of FACE_PRIMARY_ORDER) {
+      const hit = all.find((c) => c.key === k)
+      if (hit) {
+        primary.push(hit)
+        used.add(hit.key)
+      }
+    }
+    const rest = all.filter((c) => !used.has(c.key))
+    // If there is only 1 extra item, show it directly in the 6th slot instead of a 1-item More drawer.
+    if (primary.length + rest.length <= 6) {
+      return { primary: [...primary, ...rest], overflow: [] }
+    }
+    while (primary.length < 5 && rest.length > 0) {
+      primary.push(rest.shift()!)
+    }
+    return { primary, overflow: rest }
+  }
+  if (all.length <= 6) return { primary: all, overflow: [] }
+  return { primary: all.slice(0, 5), overflow: all.slice(5) }
+}
+
 export function ContextChips() {
+  const { t, lang } = useT()
   const selection = useReverse((s) => s.selection)
+  const bodies = useReverse((s) => s.bodies)
   const notesOn = useNotesOn()
   const units = useUnits()
-  const barRef = useRef<HTMLDivElement>(null)
+  const [showMore, setShowMore] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
 
-  // The selection is put away as CAD puts it away: by a click on nothing
-  // (the viewer's onClickAway), by Escape, or by the feature or sketch it
-  // is turned into. Turning, panning or zooming the camera leaves it — a
-  // press anywhere used to clear it, and a selection gathered with Ctrl was
-  // lost to the orbit that meant to look at it. The bar stays where the
-  // last click put it.
-
-  // The bar stands by the click, and wholly on the screen: with readings
-  // in it, it is a card, and a click near the window's edge would hang it
-  // over the side.
-  const [shift, setShift] = useState({ x: 0, y: 0 })
+  // Reset drawers whenever selection changes.
   useLayoutEffect(() => {
-    const bar = barRef.current
-    if (!bar || !selection) {
-      setShift((s) => (s.x === 0 && s.y === 0 ? s : { x: 0, y: 0 }))
-      return
+    setShowMore(false)
+    setShowDetails(false)
+  }, [selection])
+
+  // Close radial menu on Escape.
+  useEffect(() => {
+    if (!selection) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        useReverse.getState().setSelection(null)
+      }
     }
-    const r = bar.getBoundingClientRect()
-    const left = selection.at.x + 12
-    const top = selection.at.y + 12
-    const x = Math.min(0, window.innerWidth - 8 - (left + r.width))
-    // Past the bottom it stands above the click instead.
-    const y = top + r.height > window.innerHeight - 8 ? -(r.height + 24) : 0
-    setShift((s) => (s.x === x && s.y === y ? s : { x, y }))
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [selection])
 
   if (!selection) return null
   const items = selectionItems(selection)
-  const chips = chipsFor(selection)
+  const chips = chipsFor(selection, t, lang)
   // A note for the agent on what is picked, while the agent connection is
   // on: several edges to round, faces to move, in one note.
   if (notesOn && items.length > 0) {
     chips.push({
       key: 'note',
-      label: 'Note',
+      label: t('rev.chips.note'),
       title: `Pin a note for the agent on ${items.length === 1 ? `this ${items[0].type === 'vertex' ? 'corner' : items[0].type}` : 'these'} — say what to do with ${items.length === 1 ? 'it' : 'them'}`,
       run: () => pinNoteOnItems(items, selection.at),
     })
@@ -344,35 +447,161 @@ export function ContextChips() {
   // about two of them, what lies between.
   const info = selectionInfo(items, units)
   if (chips.length === 0 && !info) return null
+  const bodyIds = [...new Set(items.map((i) => i.bodyId))]
+  const pickedBodies = bodies.filter((b) => bodyIds.includes(b.id))
+  // Avoid duplicating "Hide" in the radial ring when the floating info header already shows it.
+  const headerHasHide = Boolean(info && pickedBodies.length > 0)
+  const hideAction: ChipAction | null =
+    !headerHasHide && pickedBodies.length > 0
+      ? {
+          key: 'hide-body',
+          label: t('rev.chips.hide'),
+          title:
+            pickedBodies.length === 1
+              ? t('rev.chips.hideBodyTitle', { name: lang === 'en' ? pickedBodies[0].name : (formatBodyNameZh(pickedBodies[0].name) ?? pickedBodies[0].name) })
+              : t('rev.chips.hideBodiesTitle', {
+                  names: pickedBodies.map((b) => (lang === 'en' ? b.name : (formatBodyNameZh(b.name) ?? b.name))).join(t('rev.chips.nameSep')),
+                }),
+          run: () => {
+            useReverse.getState().setSelection(null)
+            useReverse.getState().setBodiesVisible(bodyIds, false)
+          },
+        }
+      : null
+
+  const { primary, overflow } = splitRadialChips(selection, chips, hideAction)
+  const hasMore = overflow.length > 0
+  const ringCount = primary.length + (hasMore ? 1 : 0)
+
+  // Clamp radial center inside viewport so neither the top info header nor any ring button clips.
+  const padX = RADIAL_RADIUS_PX + 58
+  const padTop = info ? RADIAL_RADIUS_PX + 78 : RADIAL_RADIUS_PX + 52
+  const padBottom = RADIAL_RADIUS_PX + 52
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 720
+  const cx = Math.max(padX, Math.min(vw - padX, selection.at.x))
+  const cy = Math.max(padTop, Math.min(vh - padBottom, selection.at.y))
+  const hasDetails = Boolean(info && (info.rows.length > 0 || selection.kind !== 'bodyItems' || bodyIds.length > 0))
+
+  // Distribute ring items evenly starting from top (-90deg).
+  const ringItems: (ChipAction | { key: '__more__'; label: string; title: string; run: () => void })[] = [
+    ...primary,
+    ...(hasMore
+      ? [
+          {
+            key: '__more__' as const,
+            label: t('rev.radial.more'),
+            title: t('rev.radial.moreTitle'),
+            run: () => setShowMore((v) => !v),
+          },
+        ]
+      : []),
+  ]
+
   return (
-    <div ref={barRef} className={'chipbar' + (info ? ' withinfo' : '')} data-test="context-chips" style={{ left: Math.max(8, selection.at.x + 12 + shift.x), top: Math.max(8, selection.at.y + 12 + shift.y) }}>
+    <div
+      className="re-radial-root"
+      data-test="context-chips"
+      style={{ left: cx, top: cy }}
+    >
+      {/* Transparent 44px hollow center ring so the picked face/edge stays unobstructed */}
+      <div className="re-radial-center" aria-hidden="true" />
+
+      {/* Compact info header floating cleanly above the ring */}
       {info && (
-        <div className="chipinfo" data-test="chip-info">
-          {items.length > 0 && <BodyLine ids={[...new Set(items.map((i) => i.bodyId))]} />}
-          <b>{info.title}</b>
+        <div className="re-radial-head">
+          <ChipHeader
+            ids={bodyIds}
+            title={info.title}
+            showDetails={showDetails}
+            onToggleDetails={() => setShowDetails((v) => !v)}
+            hasDetails={hasDetails}
+          />
+        </div>
+      )}
+
+      {/* Primary radial buttons */}
+      {ringItems.map((c, idx) => {
+        const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / Math.max(1, ringCount)
+        const bx = Math.round(Math.cos(angle) * RADIAL_RADIUS_PX)
+        const by = Math.round(Math.sin(angle) * RADIAL_RADIUS_PX)
+        const isMore = c.key === '__more__'
+        return (
+          <button
+            key={c.key}
+            type="button"
+            className={'re-radial-btn' + (isMore && showMore ? ' active' : '')}
+            data-test={isMore ? 'chip-more' : `chip-${c.key}`}
+            title={c.title}
+            style={{ '--rx': `${bx}px`, '--ry': `${by}px` } as React.CSSProperties}
+            onClick={() => {
+              if (isMore) {
+                c.run()
+                return
+              }
+              useReverse.getState().setSelection(null)
+              c.run()
+            }}
+          >
+            {c.key === 'thread' ? (
+              <ThreadIcon size={14} />
+            ) : c.key === 'hide-body' ? (
+              <KeyIcon name="eyeOff" size={14} />
+            ) : isMore ? (
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.4" />
+                <circle cx="8" cy="8" r="1.4" />
+                <circle cx="13" cy="8" r="1.4" />
+              </svg>
+            ) : (
+              CHIP_ICON[c.key] && <KeyIcon name={CHIP_ICON[c.key]} size={14} />
+            )}
+            <span className="re-radial-label">{c.label}</span>
+          </button>
+        )
+      })}
+
+      {/* Secondary overflow tray when "More" is clicked */}
+      {hasMore && showMore && (
+        <div className="re-radial-more-tray" data-test="chip-more-tray">
+          {overflow.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              className="re-radial-more-item"
+              data-test={`chip-${c.key}`}
+              title={c.title}
+              onClick={() => {
+                useReverse.getState().setSelection(null)
+                c.run()
+              }}
+            >
+              {c.key === 'thread' ? (
+                <ThreadIcon size={13} />
+              ) : c.key === 'hide-body' ? (
+                <KeyIcon name="eyeOff" size={13} />
+              ) : (
+                CHIP_ICON[c.key] && <KeyIcon name={CHIP_ICON[c.key]} size={13} />
+              )}
+              <span>{c.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Expandable measurement details drawer */}
+      {info && showDetails && (
+        <div className="re-radial-details chipinfo" data-test="chip-info">
+          {bodyIds.length > 0 && <BodyExtraActions ids={bodyIds} />}
           {info.rows.map((r) => (
             <div key={r.label} className="chipinfo-row">
               <span>{r.label}</span>
               <span className="chipinfo-value">{r.value}</span>
             </div>
           ))}
-          {selection.kind !== 'bodyItems' && <div className="chipinfo-tip">Ctrl+click adds · Shift+drag a window</div>}
+          {selection.kind !== 'bodyItems' && <div className="chipinfo-tip">{t('rev.chips.multiSelectTip')}</div>}
         </div>
       )}
-      {chips.map((c) => (
-        <button
-          key={c.key}
-          data-test={`chip-${c.key}`}
-          title={c.title}
-          onClick={() => {
-            useReverse.getState().setSelection(null)
-            c.run()
-          }}
-        >
-          {c.key === 'thread' ? <ThreadIcon size={16} /> : CHIP_ICON[c.key] && <KeyIcon name={CHIP_ICON[c.key]} size={16} />}
-          {c.label}
-        </button>
-      ))}
     </div>
   )
 }

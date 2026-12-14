@@ -6,7 +6,7 @@
 // the workspace puts on the stage — see src/plugins/api.ts.
 
 import { reSceneOf } from '../viewer/reScene'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PluginHost, PluginRuntime } from '../../../src/plugins/api'
 import { useStore } from '../../../src/state/store'
 import { dimensionKind } from '../core/parameters'
@@ -44,6 +44,12 @@ import { PlaybackCaption } from '../ui/Playback'
 import { BuildChip } from '../ui/BuildChip'
 import { stopPlayback } from './playback'
 import { SketchViewer } from '../ui/SketchViewer'
+import { SketchRadialMenu, type SketchRadialAnchor } from '../ui/SketchRadialMenu'
+import { SketchStatusPill } from '../ui/SketchEditor'
+import { SketchBottomBar } from '../ui/SketchBottomBar'
+import { ReverseBottomDock } from '../ui/ReverseBottomDock'
+import { useSketchOffset } from '../ui/sketchOffsetState'
+import { ReverseHintPill } from '../ui/ReverseHintPill'
 import type { FlatScene } from '../../../src/viewer/FlatScene'
 import { useNotes } from '../state/noteStore'
 import { pinNoteOnBody, useNotePins, useNotesOn } from './useNotePins'
@@ -87,6 +93,12 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
   // The CAD kernel's worker, the feature build, the bodies on the part — and
   // the 2D sheet borrowed for a sketch.
   const sketchSceneRef = useRef<FlatScene | null>(null)
+  const [sketchRadial, setSketchRadial] = useState<SketchRadialAnchor | null>(null)
+  const closeSketchRadial = useCallback(() => setSketchRadial(null), [])
+  const sketchOffsetActive = useSketchOffset((s) => s.active)
+  useEffect(() => {
+    if (sketchOffsetActive) setSketchRadial(null)
+  }, [sketchOffsetActive])
   const reverse = useReverseWorkspace({ sceneRef, clientRef, sheetRef: sketchSceneRef })
   // A drag on the sketch sheet is solved once per frame, at the hand's
   // latest spot: a solve takes tens of milliseconds on a sketch of a real
@@ -387,7 +399,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
       if (id !== null) re.setBodyHover({ ids: [id], from: 'view' })
       else if (re.bodyHover?.from === 'view') re.setBodyHover(null)
     }
-    scene.onGripFieldCommit = (side, text) => {
+    const commitGripField = (side: string, text: string) => {
       if (!isFeatureSide(side)) return
       // A number, or an expression over the parameters — kept beside the
       // number under the grip's slot, as the box keeps it.
@@ -404,7 +416,32 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
       const path = gripSlotPath(side, re)
       if (path && r.expr !== null) useReverse.getState().setDraftExpr(path, r.expr)
     }
-    scene.onGripFieldClose = () => useReverse.getState().setGripField(null)
+    const closeGripField = () => useReverse.getState().setGripField(null)
+
+    reSceneOf(scene).onBidirectionalGripDrag = (side, delta, phase) => {
+      gripDrag(side, delta, phase)
+    }
+    reSceneOf(scene).onBidirectionalGripHover = (side) => {
+      if (!side) return
+      if (document.activeElement?.tagName === 'INPUT') return
+      const re = useReverse.getState()
+      if (re.gripField !== side) re.setGripField(side)
+    }
+    reSceneOf(scene).onBidirectionalGripFieldCommit = commitGripField
+    reSceneOf(scene).onBidirectionalGripFieldClose = closeGripField
+    reSceneOf(scene).onMoveBodyGizmoDrag = (side, delta, phase) => {
+      gripDrag(side, delta, phase)
+    }
+    reSceneOf(scene).onMoveBodyGizmoHover = (side) => {
+      if (!side) return
+      if (document.activeElement?.tagName === 'INPUT') return
+      const re = useReverse.getState()
+      if (re.gripField !== side) re.setGripField(side)
+    }
+    reSceneOf(scene).onMoveBodyGizmoFieldCommit = commitGripField
+    reSceneOf(scene).onMoveBodyGizmoFieldClose = closeGripField
+    scene.onGripFieldCommit = commitGripField
+    scene.onGripFieldClose = closeGripField
   }, [sceneRef])
 
   // The live map's reading and the curvature colouring, for their legends
@@ -464,11 +501,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
     shown: {
       on: !scanHidden,
       set: (on: boolean) => re().setScanHidden(!on),
-      disabled: !fileName
-        ? 'No scan loaded'
-        : hasBodies
-          ? undefined
-          : 'Build a body first — until then there is only the scan to look at',
+      disabled: !fileName ? 'No scan loaded' : undefined,
     },
     seeThrough: {
       on: scanSeeThrough ?? anyBodyShown,
@@ -635,13 +668,17 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
       <div className="viewslot sketch">
         <SketchViewer
           onReady={sketchSync.onReady}
-          onViewChange={sketchSync.onViewChange}
+          onViewChange={(centre, upp) => {
+            setSketchRadial(null)
+            sketchSync.onViewChange(centre, upp)
+          }}
           onPick={(p, meta) => {
             const re = useReverse.getState()
             // The Project tool's click is on the part under the sheet: the
             // edge or the piece of another sketch nearest it comes into this
             // sketch, fixed where it lands.
             if (re.sketchDraft?.tool === 'project') {
+              setSketchRadial(null)
               const found = sketchSync.projectableAt(p, 8 * meta.unitsPerScreenPx)
               if (found) {
                 re.projectInto([found.entity])
@@ -650,9 +687,16 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
               return
             }
             re.sketchClick(p, 8 * meta.unitsPerScreenPx, meta.shift ?? false, sketchSync.snapFor(meta.raw))
+            const next = useReverse.getState().sketchDraft
+            if (next && next.tool === 'select' && !useSketchOffset.getState().active && next.selection.length > 0) {
+              setSketchRadial({ x: meta.clientX, y: meta.clientY })
+            } else {
+              setSketchRadial(null)
+            }
           }}
           onHover={(p, unitsPerScreenPx, raw) => sketchSync.onHover(p, 8 * unitsPerScreenPx, raw)}
           onDragStart={(p, meta) => {
+            setSketchRadial(null)
             const re = useReverse.getState()
             // The Line tool's press on the end it would carry on from: let go
             // there it is a click, which ends the chain; held and dragged it
@@ -723,6 +767,7 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
           }}
           onDimensionMove={(id, p, begin) => useReverse.getState().moveDimension(id, p, begin)}
         />
+        <SketchRadialMenu anchor={sketchRadial} onClose={closeSketchRadial} />
       </div>
     ),
     overlay: (
@@ -765,6 +810,22 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
             ends={{ high: 'convex — a round', low: 'concave — a hollow' }}
           />
         )}
+        <div className={`rev-top-stack${sketchStage ? ' is-sketch' : ''}`} data-test="reverse-top-stack">
+          {sketchStage && (
+            <SketchStatusPill
+              onAlignView={() => {
+                const d = useReverse.getState().sketchDraft
+                const sheet = sketchSceneRef.current
+                if (!d || !sheet) return
+                const v = sheet.sheetView()
+                sceneRef.current?.followSheet(d.frame, v.centre, v.unitsPerScreenPx, 300)
+              }}
+            />
+          )}
+          <ReverseHintPill />
+        </div>
+        {sketchStage && <SketchBottomBar />}
+        {!sketchStage && <ReverseBottomDock />}
         {!sketchStage && <PlaybackCaption />}
         {!sketchStage && <BuildChip />}
         {!sketchStage && fileName && featureCount === 0 && (

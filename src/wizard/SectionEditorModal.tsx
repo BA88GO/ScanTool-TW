@@ -9,15 +9,18 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Erro
 import type { Section } from '../state/sectionModel'
 import { usePrefs } from '../state/prefsStore'
 import { useLength } from '../app/useUnits'
+import { displaySectionName, t as tStatic, useT } from '../i18n'
 import {
   allocEntityId,
   arcSweep,
   autoBridgeSmallGaps,
   buildDxfLayerName,
+  chainLineEntitiesLossless,
   cloneEntities,
   computeBounds2D,
   distanceToEntity,
   entityIntersectsBox,
+  eraseAndSmoothBridge,
   extractSection2D,
   findConnectedComponentIds,
   findOpenEndpoints,
@@ -27,12 +30,13 @@ import {
   snapOrthogonal,
   type Section2DData,
   type SectionEntity2D,
+  type SmoothEraseMode,
   type Vec2D,
 } from './sectionGeometry'
 import {
   alignHoleDistances,
   analyzeSmartSnap,
-  buildRawSectionReference,
+  buildBaselineReference,
   computeFittingDeviations,
   DEV_GREEN_MAX_MM,
   DEV_YELLOW_MAX_MM,
@@ -40,7 +44,93 @@ import {
   type HoleDistancePair,
 } from './smartSnap'
 
-export type EditorTool = 'delete' | 'bridge' | 'simplify' | 'ortho'
+export type EditorTool = 'delete' | 'bridge' | 'smoothErase' | 'simplify' | 'ortho'
+export type DeleteMode = 'select' | 'quickErase'
+export type BridgeMode = 'line' | 'arc'
+
+interface ThreePointArcResult {
+  kind: 'arc' | 'line'
+  cx: number
+  cy: number
+  r: number
+  startAngle: number
+  sweep: number
+  points: Vec2D[]
+}
+
+/** 計算通過三點 P1 -> P3 -> P2 的圓弧與均勻離散點（16~24 點）；接近共線時退化為直線 */
+function computeThreePointArc(p1: Vec2D, p2: Vec2D, p3: Vec2D): ThreePointArcResult {
+  const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+  const d13 = Math.hypot(p3.x - p1.x, p3.y - p1.y)
+  const d23 = Math.hypot(p3.x - p2.x, p3.y - p2.y)
+  const fallbackLine: ThreePointArcResult = {
+    kind: 'line',
+    cx: (p1.x + p2.x) * 0.5,
+    cy: (p1.y + p2.y) * 0.5,
+    r: 0,
+    startAngle: 0,
+    sweep: 0,
+    points: [
+      { x: p1.x, y: p1.y },
+      { x: p2.x, y: p2.y },
+    ],
+  }
+  if (chord < 1e-4 || d13 < 1e-4 || d23 < 1e-4) return fallbackLine
+
+  const ax = p1.x
+  const ay = p1.y
+  const bx = p2.x
+  const by = p2.y
+  const cx = p3.x
+  const cy = p3.y
+  const det = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+  if (Math.abs(det) < 1e-6) return fallbackLine
+
+  const a2 = ax * ax + ay * ay
+  const b2 = bx * bx + by * by
+  const c2 = cx * cx + cy * cy
+  const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / det
+  const uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / det
+  const r = Math.hypot(ax - ux, ay - uy)
+  if (!Number.isFinite(ux) || !Number.isFinite(uy) || !Number.isFinite(r) || r > chord * 200) {
+    return fallbackLine
+  }
+
+  const a1 = Math.atan2(ay - uy, ax - ux)
+  const a2Ang = Math.atan2(by - uy, bx - ux)
+  const a3Ang = Math.atan2(cy - uy, cx - ux)
+  const norm2Pi = (ang: number) => {
+    const m = ang % (Math.PI * 2)
+    return m < 0 ? m + Math.PI * 2 : m
+  }
+  const ccw12 = norm2Pi(a2Ang - a1)
+  const ccw13 = norm2Pi(a3Ang - a1)
+  const sweep = ccw13 <= ccw12 ? ccw12 : ccw12 - Math.PI * 2
+
+  const pointCount = Math.max(16, Math.min(24, Math.round(16 + (Math.abs(sweep) / (Math.PI * 2)) * 8)))
+  const points: Vec2D[] = []
+  for (let i = 0; i < pointCount; i++) {
+    if (i === 0) {
+      points.push({ x: p1.x, y: p1.y })
+    } else if (i === pointCount - 1) {
+      points.push({ x: p2.x, y: p2.y })
+    } else {
+      const t = i / (pointCount - 1)
+      const ang = a1 + sweep * t
+      points.push({ x: ux + r * Math.cos(ang), y: uy + r * Math.sin(ang) })
+    }
+  }
+
+  return {
+    kind: 'arc',
+    cx: ux,
+    cy: uy,
+    r,
+    startAngle: a1,
+    sweep,
+    points,
+  }
+}
 
 export interface SectionEditorModalProps {
   section: Section
@@ -108,7 +198,7 @@ export class SectionEditorErrorBoundary extends Component<ErrorBoundaryProps, Er
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[SectionEditorModal] 2D 細修畫布發生例外：', error, info.componentStack)
+    console.error('[SectionEditorModal] 2D canvas error:', error, info.componentStack)
   }
 
   private handleRecover = () => {
@@ -119,14 +209,15 @@ export class SectionEditorErrorBoundary extends Component<ErrorBoundaryProps, Er
   render() {
     if (!this.state.error) return this.props.children
 
-    const msg = this.state.error.message || '未知繪圖或互動錯誤'
+    const secLabel = displaySectionName(this.props.sectionName)
+    const msg = this.state.error.message || tStatic('coord.seced.errUnknown')
     return (
       <div
         className="sec-ed-back"
         data-test="section-editor-error-boundary"
         role="dialog"
         aria-modal="true"
-        aria-label={`2D 剖面細修畫布異常 — ${this.props.sectionName}`}
+        aria-label={tStatic('coord.seced.errAria', { name: secLabel })}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -148,11 +239,11 @@ export class SectionEditorErrorBoundary extends Component<ErrorBoundaryProps, Er
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>2D 剖面細修畫布發生異常</h2>
-            <span className="sec-ed-badge">{this.props.sectionName}</span>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{tStatic('coord.seced.errTitle')}</h2>
+            <span className="sec-ed-badge">{secLabel}</span>
           </div>
           <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: '#cbd5e1' }}>
-            2D 細修畫布偵測到未預期的錯誤，已自動隔離以保護主視窗與已載入的 3D 模型資料。
+            {tStatic('coord.seced.errDesc')}
           </p>
           <pre
             style={{
@@ -173,7 +264,7 @@ export class SectionEditorErrorBoundary extends Component<ErrorBoundaryProps, Er
           </pre>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" onClick={this.props.onClose}>
-              關閉畫布
+              {tStatic('coord.seced.errClose')}
             </button>
             <button
               type="button"
@@ -181,7 +272,7 @@ export class SectionEditorErrorBoundary extends Component<ErrorBoundaryProps, Er
               data-test="sec-ed-recover"
               onClick={this.handleRecover}
             >
-              重設視角並恢復編輯
+              {tStatic('coord.seced.errRecover')}
             </button>
           </div>
         </div>
@@ -293,28 +384,48 @@ const CANVAS_PALETTE = {
 }
 
 function SectionEditorModalInner({ section, initialData, onApply, onClose }: SectionEditorModalProps) {
+  const { lang, t } = useT()
+  const secLabel = displaySectionName(section.name, lang)
+  const arcHintText = t('coord.seced.arcHint')
   const len = useLength()
   const dark = usePrefs((s) => s.dark)
   const layerName = useMemo(() => buildDxfLayerName(section), [section])
-  const rawReference = useMemo(() => buildRawSectionReference(section), [section])
 
-  const [entities, setEntities] = useState<SectionEntity2D[]>(() => cloneEntities(initialData.entities))
+  const [originalSegments] = useState<readonly SectionEntity2D[]>(() =>
+    initialData.edited ? extractSection2D(section).entities : cloneEntities(initialData.entities),
+  )
+  const [baselineSegments] = useState<SectionEntity2D[]>(() =>
+    initialData.edited ? cloneEntities(initialData.entities) : chainLineEntitiesLossless(initialData.entities),
+  )
+  const baselineReference = useMemo(() => buildBaselineReference(baselineSegments), [baselineSegments])
+
+  const [entities, setEntities] = useState<SectionEntity2D[]>(() => cloneEntities(baselineSegments))
+  const entitiesRef = useRef<SectionEntity2D[]>(entities)
+  entitiesRef.current = entities
   const [undoStack, setUndoStack] = useState<SectionEntity2D[][]>([])
   const [tool, setTool] = useState<EditorTool>('delete')
+  const [deleteMode, setDeleteMode] = useState<DeleteMode>('select')
+  const [quickEraseRadiusPx, setQuickEraseRadiusPx] = useState(12)
+  const [bridgeMode, setBridgeMode] = useState<BridgeMode>('line')
+  const [smoothEraseMode, setSmoothEraseMode] = useState<SmoothEraseMode>('line')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const [hoveredEntityId, setHoveredEntityId] = useState<number | null>(null)
   const [bridgeFirst, setBridgeFirst] = useState<BridgeAnchor | null>(null)
+  const [arcFirst, setArcFirst] = useState<BridgeAnchor | null>(null)
+  const [arcSecond, setArcSecond] = useState<BridgeAnchor | null>(null)
   const [hoveredSnap, setHoveredSnap] = useState<SnapPoint | null>(null)
   const [cursorWorld, setCursorWorld] = useState<Vec2D | null>(null)
-  const [feedback, setFeedback] = useState<string>('可使用左側工具修線，或於右側執行公制標準孔、孔距與 BCD 智慧歸整。')
+  const [feedback, setFeedback] = useState<string>(() => t('coord.seced.fbInit'))
 
   // 工具參數（內部單位皆為 mm / 度）
   const [minFragmentMm, setMinFragmentMm] = useState(2.0)
   const [autoBridgeMm, setAutoBridgeMm] = useState(2.0)
+  const [eraseRadiusMm, setEraseRadiusMm] = useState(4.0)
   const [simplifyTolMm, setSimplifyTolMm] = useState(0.1)
   const [orthoAngleDeg, setOrthoAngleDeg] = useState(2.0)
 
-  // 模組 2 智慧歸整與誤差著色狀態（擬合誤差著色預設開啟）
+  // 模組 2 智慧歸整與誤差著色狀態（原始底圖與擬合誤差著色預設開啟）
+  const [showOriginalOverlay, setShowOriginalOverlay] = useState(true)
   const [showDeviation, setShowDeviation] = useState(true)
   const [showSmartAnnotations, setShowSmartAnnotations] = useState(true)
   const [uncheckedHoleIds, setUncheckedHoleIds] = useState<Record<string, true>>({})
@@ -342,6 +453,12 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
   } | null>(null)
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const marqueeStartRef = useRef<{ x: number; y: number; shift: boolean } | null>(null)
+  const [erasePreviewIds, setErasePreviewIds] = useState<Set<number>>(() => new Set())
+  const eraseDraggingRef = useRef(false)
+  const eraseTouchedRef = useRef<Set<number>>(new Set())
+  const quickEraseDraggingRef = useRef(false)
+  const quickEraseSnapshotRef = useRef<SectionEntity2D[] | null>(null)
+  const quickEraseRemovedCountRef = useRef(0)
 
   // 計算開放端點、全部線段端點、幾何統計、模組 2 智慧歸整偵測與擬合誤差著色
   const openEndpoints = useMemo(() => findOpenEndpoints(entities), [entities])
@@ -370,8 +487,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
   }, [entities])
   const smart = useMemo(() => analyzeSmartSnap(entities), [entities])
   const deviation = useMemo(
-    () => (showDeviation ? computeFittingDeviations(entities, rawReference) : null),
-    [showDeviation, entities, rawReference],
+    () => (showDeviation ? computeFittingDeviations(entities, baselineReference) : null),
+    [showDeviation, entities, baselineReference],
   )
 
   const counts = useMemo(() => {
@@ -411,6 +528,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     })
     setSelectedIds(new Set())
     setBridgeFirst(null)
+    setArcFirst(null)
+    setArcSecond(null)
     setFeedback(message)
   }, [])
 
@@ -421,15 +540,18 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       setEntities(prev)
       setSelectedIds(new Set())
       setBridgeFirst(null)
-      setFeedback('已復原上一步操作。')
+      setArcFirst(null)
+      setArcSecond(null)
+      setFeedback(tStatic('coord.seced.fbUndo'))
       return stack.slice(0, -1)
     })
   }, [])
 
   const handleResetRaw = () => {
     const raw = extractSection2D(section)
+    const chained = chainLineEntitiesLossless(raw.entities)
     setUncheckedHoleIds({})
-    commitEntities(raw.entities, `已重設為原始剖面（${raw.entities.length} 條線段）。`)
+    commitEntities(chained, t('coord.seced.fbResetRaw', { count: chained.length }))
   }
 
   /** 將畫布視角縮放對齊目前所有幾何 */
@@ -524,27 +646,27 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     if (selectedIds.size === 0) return
     const count = selectedIds.size
     const next = entities.filter((e) => !selectedIds.has(e.id))
-    commitEntities(next, `已刪除 ${count} 個選取元素。`)
+    commitEntities(next, tStatic('coord.seced.fbDeleted', { count }))
   }, [selectedIds, entities, commitEntities])
 
   /** 一鍵刪除孤立短碎線 */
   const handleRemoveFragments = () => {
     const { entities: next, removed } = removeShortFragments(entities, minFragmentMm)
     if (removed === 0) {
-      setFeedback(`未偵測到總長小於 ${len.fmt(minFragmentMm, 1)} 的孤立碎線。`)
+      setFeedback(t('coord.seced.fbNoFragments', { min: len.fmt(minFragmentMm, 1) }))
       return
     }
-    commitEntities(next, `已清除 ${removed} 個孤立碎線元素（門檻 ${len.fmt(minFragmentMm, 1)}）。`)
+    commitEntities(next, t('coord.seced.fbRemovedFragments', { count: removed, min: len.fmt(minFragmentMm, 1) }))
   }
 
   /** 一鍵自動橋接小缺口 */
   const handleAutoBridge = () => {
     const { entities: next, added } = autoBridgeSmallGaps(entities, autoBridgeMm)
     if (added === 0) {
-      setFeedback(`未找到距離小於 ${len.fmt(autoBridgeMm, 1)} 的可橋接缺口。`)
+      setFeedback(t('coord.seced.fbNoBridge', { max: len.fmt(autoBridgeMm, 1) }))
       return
     }
-    commitEntities(next, `已自動橋接 ${added} 處缺口（門檻 ${len.fmt(autoBridgeMm, 1)}）。`)
+    commitEntities(next, t('coord.seced.fbAutoBridged', { count: added, max: len.fmt(autoBridgeMm, 1) }))
   }
 
   /** 一鍵執行 Douglas-Peucker 簡化與圓弧／圓歸整 */
@@ -555,7 +677,13 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     const circles = next.filter((e) => e.kind === 'circle').length
     commitEntities(
       next,
-      `簡化完成：${before} -> ${next.length} 個元素（圓 ${circles}、圓弧 ${arcs}，誤差 ${len.fmt(simplifyTolMm, 2)}）。`,
+      t('coord.seced.fbSimplified', {
+        before,
+        after: next.length,
+        circles,
+        arcs,
+        tol: len.fmt(simplifyTolMm, 2),
+      }),
     )
   }
 
@@ -563,10 +691,10 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
   const handleOrthoSnap = () => {
     const { entities: next, snappedCount } = snapOrthogonal(entities, orthoAngleDeg)
     if (snappedCount === 0) {
-      setFeedback(`沒有夾角小於 ${orthoAngleDeg.toFixed(1)}° 的線段需要拉正。`)
+      setFeedback(t('coord.seced.fbNoOrtho', { deg: orthoAngleDeg.toFixed(1) }))
       return
     }
-    commitEntities(next, `已完成正交吸附，共拉正 ${snappedCount} 條線段（門檻 ${orthoAngleDeg.toFixed(1)}°）。`)
+    commitEntities(next, t('coord.seced.fbOrthoDone', { count: snappedCount, deg: orthoAngleDeg.toFixed(1) }))
   }
 
   /** 模組 2：切換單孔勾選 */
@@ -585,7 +713,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     const ids = new Set(actionableHoles.map((h) => h.id))
     const { entities: next, snappedCount } = snapHolesToMetricCircles(entities, smart.holes, ids)
     if (snappedCount === 0) return
-    commitEntities(next, `已將 ${snappedCount} 個孔位歸整為公制標準精準圓（CIRCLE）。`)
+    commitEntities(next, t('coord.seced.fbSnapAllHoles', { count: snappedCount }))
   }
 
   /** 模組 2：僅歸整已勾選的標準孔 */
@@ -594,7 +722,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     const ids = new Set(checkedActionableHoles.map((h) => h.id))
     const { entities: next, snappedCount } = snapHolesToMetricCircles(entities, smart.holes, ids)
     if (snappedCount === 0) return
-    commitEntities(next, `已將勾選的 ${snappedCount} 個孔位歸整為公制標準精準圓（CIRCLE）。`)
+    commitEntities(next, t('coord.seced.fbSnapCheckedHoles', { count: snappedCount }))
   }
 
   /** 模組 2：一鍵微調對齊所有整數化孔距 */
@@ -602,10 +730,10 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     if (unalignedPairs.length === 0) return
     const { entities: next, adjustedHoles } = alignHoleDistances(entities, smart.holes, unalignedPairs)
     if (adjustedHoles === 0) {
-      setFeedback('所有偵測孔距已在目標整數倍範圍內。')
+      setFeedback(t('coord.seced.fbPitchesAlreadyAligned'))
       return
     }
-    commitEntities(next, `已微調對齊 ${adjustedHoles} 個孔心座標，符合 0.5 / 1.0 倍數標準孔距。`)
+    commitEntities(next, t('coord.seced.fbPitchesAligned', { count: adjustedHoles }))
   }
 
   /** 模組 2：單組孔距微調對齊 */
@@ -615,7 +743,11 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     if (adjustedHoles === 0) return
     commitEntities(
       next,
-      `已微調 ${pair.labelA}–${pair.labelB} 孔心距至 ${len.fmt(pair.targetMm, 1)}。`,
+      t('coord.seced.fbPitchSingleAligned', {
+        a: pair.labelA,
+        b: pair.labelB,
+        target: len.fmt(pair.targetMm, 1),
+      }),
     )
   }
 
@@ -652,9 +784,16 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        if (bridgeFirst) {
+        if (tool === 'delete' && deleteMode === 'quickErase') {
+          setDeleteMode('select')
+          setFeedback(tStatic('coord.seced.fbReturnSelect'))
+        } else if (arcFirst || arcSecond) {
+          setArcFirst(null)
+          setArcSecond(null)
+          setFeedback(tStatic('coord.seced.fbArcCancel'))
+        } else if (bridgeFirst) {
           setBridgeFirst(null)
-          setFeedback('已取消目前補線起點。')
+          setFeedback(tStatic('coord.seced.fbBridgeCancel'))
         } else if (selectedIds.size > 0) {
           setSelectedIds(new Set())
         } else {
@@ -682,7 +821,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('keyup', onKeyUp, true)
     }
-  }, [handleUndo, handleDeleteSelected, bridgeFirst, selectedIds.size, onClose, fitView])
+  }, [handleUndo, handleDeleteSelected, tool, deleteMode, bridgeFirst, arcFirst, arcSecond, selectedIds.size, onClose, fitView])
 
   // 尋找游標附近最近的實體或開放端點
   const pickEntityAt = useCallback(
@@ -732,28 +871,119 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     [openEndpoints, allSegmentEndpoints, worldToScreen],
   )
 
-  // 全域放開與視窗失焦保護：確保滑鼠移出瀏覽器放開或切換視窗時一定解除拖曳狀態，不卡死左右鍵
+  const finishSmoothErase = useCallback(() => {
+    if (!eraseDraggingRef.current) return
+    eraseDraggingRef.current = false
+    const touched = new Set(eraseTouchedRef.current)
+    eraseTouchedRef.current = new Set()
+    setErasePreviewIds(new Set())
+    if (touched.size === 0) {
+      setFeedback(tStatic('coord.seced.fbEraseNoHit'))
+      return
+    }
+    const res = eraseAndSmoothBridge(entities, touched, undefined, smoothEraseMode)
+    if (res.warning) {
+      setFeedback(res.warning)
+      return
+    }
+    if (res.removedCount > 0) {
+      commitEntities(
+        res.entities,
+        res.bridgedCount > 0
+          ? smoothEraseMode === 'line'
+            ? tStatic('coord.seced.fbEraseLine', { removed: res.removedCount, bridged: res.bridgedCount })
+            : tStatic('coord.seced.fbEraseCurve', { removed: res.removedCount, bridged: res.bridgedCount })
+          : tStatic('coord.seced.fbEraseOnly', { removed: res.removedCount }),
+      )
+    } else {
+      setFeedback(tStatic('coord.seced.fbEraseFailed'))
+    }
+  }, [entities, commitEntities, smoothEraseMode])
+
+  const finishSmoothEraseRef = useRef(finishSmoothErase)
+  finishSmoothEraseRef.current = finishSmoothErase
+
+  const applyQuickEraseAt = useCallback(
+    (worldPt: Vec2D) => {
+      const worldRadius = quickEraseRadiusPx / view.scale
+      const current = entitiesRef.current
+      let removed = 0
+      const next: SectionEntity2D[] = []
+      for (const ent of current) {
+        if (distanceToEntity(worldPt, ent) <= worldRadius) {
+          removed++
+        } else {
+          next.push(ent)
+        }
+      }
+      if (removed > 0) {
+        entitiesRef.current = next
+        quickEraseRemovedCountRef.current += removed
+        setEntities(next)
+      }
+    },
+    [quickEraseRadiusPx, view.scale],
+  )
+
+  const finishQuickErase = useCallback(() => {
+    if (!quickEraseDraggingRef.current) return
+    quickEraseDraggingRef.current = false
+    const snapshot = quickEraseSnapshotRef.current
+    const removedCount = quickEraseRemovedCountRef.current
+    quickEraseSnapshotRef.current = null
+    quickEraseRemovedCountRef.current = 0
+    if (removedCount > 0 && snapshot) {
+      setUndoStack((stack) => {
+        const appended = [...stack, snapshot]
+        return appended.length > MAX_UNDO ? appended.slice(appended.length - MAX_UNDO) : appended
+      })
+      setSelectedIds(new Set())
+      setFeedback(tStatic('coord.seced.fbQuickErase', { count: removedCount }))
+    }
+  }, [])
+
+  const finishQuickEraseRef = useRef(finishQuickErase)
+  finishQuickEraseRef.current = finishQuickErase
+
+  // 全域放開與視窗失焦保護：確保滑鼠移出畫布放開時也能完成塗抹橋接，失焦時一定解除拖曳狀態
+  // 注意：不可監聽 window 的 pointerup 來清空 eraseDraggingRef，因瀏覽器會先觸發 pointerup 再觸發 canvas 的 mouseup
   useEffect(() => {
-    const clearDrag = () => {
+    const handleGlobalMouseUp = () => {
       panRef.current = null
+      if (quickEraseDraggingRef.current) {
+        finishQuickEraseRef.current()
+      }
+      if (eraseDraggingRef.current) {
+        finishSmoothEraseRef.current()
+      }
       if (marqueeStartRef.current) {
         marqueeStartRef.current = null
         setMarquee(null)
       }
     }
     const handleBlur = () => {
-      clearDrag()
+      panRef.current = null
+      if (quickEraseDraggingRef.current) {
+        finishQuickEraseRef.current()
+      }
+      if (eraseDraggingRef.current) {
+        eraseDraggingRef.current = false
+        eraseTouchedRef.current = new Set()
+        setErasePreviewIds(new Set())
+      }
+      if (marqueeStartRef.current) {
+        marqueeStartRef.current = null
+        setMarquee(null)
+      }
       if (spaceHeldRef.current) {
         spaceHeldRef.current = false
         setSpaceHeld(false)
       }
     }
-    window.addEventListener('mouseup', clearDrag)
-    window.addEventListener('pointerup', clearDrag)
+    window.addEventListener('mouseup', handleGlobalMouseUp)
     window.addEventListener('blur', handleBlur)
     return () => {
-      window.removeEventListener('mouseup', clearDrag)
-      window.removeEventListener('pointerup', clearDrag)
+      window.removeEventListener('mouseup', handleGlobalMouseUp)
       window.removeEventListener('blur', handleBlur)
     }
   }, [])
@@ -804,6 +1034,78 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     if (!worldPt) return
 
     if (tool === 'bridge') {
+      if (bridgeMode === 'arc') {
+        if (!arcFirst) {
+          const snap = findSnapAtScreen(pt.x, pt.y)
+          setHoveredSnap(snap)
+          const target: Vec2D = snap ? { x: snap.x, y: snap.y } : worldPt
+          setArcFirst({
+            x: target.x,
+            y: target.y,
+            isOpen: snap?.isOpen ?? false,
+            snapped: Boolean(snap),
+          })
+          setFeedback(
+            snap
+              ? t('coord.seced.fbArcP1Snap', {
+                  x: len.fmt(target.x, 2, { bare: true }),
+                  y: len.fmt(target.y, 2, { bare: true }),
+                })
+              : t('coord.seced.fbArcP1Free', {
+                  x: len.fmt(target.x, 2, { bare: true }),
+                  y: len.fmt(target.y, 2, { bare: true }),
+                }),
+          )
+          return
+        }
+
+        if (!arcSecond) {
+          const snap = findSnapAtScreen(pt.x, pt.y)
+          setHoveredSnap(snap)
+          const target: Vec2D = snap ? { x: snap.x, y: snap.y } : worldPt
+          const dist = Math.hypot(target.x - arcFirst.x, target.y - arcFirst.y)
+          if (dist < 1e-4) {
+            setFeedback(t('coord.seced.fbArcP2Same'))
+            return
+          }
+          setArcSecond({
+            x: target.x,
+            y: target.y,
+            isOpen: snap?.isOpen ?? false,
+            snapped: Boolean(snap),
+          })
+          setHoveredSnap(null)
+          setFeedback(t('coord.seced.fbArcP2Done'))
+          return
+        }
+
+        // 第 3 下：確認定型並依弧長均勻離散為 16~24 個 2D 折線點（接近共線則退化為直線）
+        const arc = computeThreePointArc(arcFirst, arcSecond, worldPt)
+        const newSegs: SectionEntity2D[] = []
+        for (let i = 0; i < arc.points.length - 1; i++) {
+          const pA = arc.points[i]
+          const pB = arc.points[i + 1]
+          newSegs.push({
+            id: allocEntityId(),
+            kind: 'line',
+            x1: pA.x,
+            y1: pA.y,
+            x2: pB.x,
+            y2: pB.y,
+          })
+        }
+        const merged = chainLineEntitiesLossless([...entities, ...newSegs])
+        commitEntities(
+          merged,
+          arc.kind === 'arc'
+            ? t('coord.seced.fbArcDone', { pts: arc.points.length, radius: len.fmt(arc.r, 2) })
+            : t('coord.seced.fbArcCollinear', {
+                len: len.fmt(Math.hypot(arcSecond.x - arcFirst.x, arcSecond.y - arcFirst.y), 2),
+              }),
+        )
+        return
+      }
+
       const snap = findSnapAtScreen(pt.x, pt.y)
       setHoveredSnap(snap)
       const target: Vec2D = snap ? { x: snap.x, y: snap.y } : worldPt
@@ -817,8 +1119,14 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         })
         setFeedback(
           snap
-            ? `已鎖定吸附起點 (${len.fmt(target.x, 2, { bare: true })}, ${len.fmt(target.y, 2, { bare: true })})，請點擊終點完成補線（Esc 或右鍵取消）。`
-            : `已鎖定自由起點 (${len.fmt(target.x, 2, { bare: true })}, ${len.fmt(target.y, 2, { bare: true })})，請點擊終點完成補線（Esc 或右鍵取消）。`,
+            ? t('coord.seced.fbBridgeP1Snap', {
+                x: len.fmt(target.x, 2, { bare: true }),
+                y: len.fmt(target.y, 2, { bare: true }),
+              })
+            : t('coord.seced.fbBridgeP1Free', {
+                x: len.fmt(target.x, 2, { bare: true }),
+                y: len.fmt(target.y, 2, { bare: true }),
+              }),
         )
         return
       }
@@ -826,7 +1134,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       const dist = Math.hypot(target.x - bridgeFirst.x, target.y - bridgeFirst.y)
       if (dist < 1e-4) {
         setBridgeFirst(null)
-        setFeedback('起終點重合，已取消目前補線起點。')
+        setFeedback(t('coord.seced.fbBridgeSame'))
         return
       }
 
@@ -838,11 +1146,31 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         x2: target.x,
         y2: target.y,
       }
-      commitEntities([...entities, newLine], `已補齊直線段（長度 ${len.fmt(dist, 2)}）。`)
+      commitEntities([...entities, newLine], t('coord.seced.fbBridgeDone', { len: len.fmt(dist, 2) }))
+      return
+    }
+
+    if (tool === 'smoothErase') {
+      eraseDraggingRef.current = true
+      const touched = new Set<number>()
+      for (const ent of entities) {
+        if (distanceToEntity(worldPt, ent) <= eraseRadiusMm) {
+          touched.add(ent.id)
+        }
+      }
+      eraseTouchedRef.current = touched
+      setErasePreviewIds(new Set(touched))
       return
     }
 
     if (tool === 'delete') {
+      if (deleteMode === 'quickErase') {
+        quickEraseSnapshotRef.current = cloneEntities(entitiesRef.current)
+        quickEraseDraggingRef.current = true
+        quickEraseRemovedCountRef.current = 0
+        applyQuickEraseAt(worldPt)
+        return
+      }
       marqueeStartRef.current = { x: pt.x, y: pt.y, shift: e.shiftKey }
     }
   }
@@ -874,6 +1202,25 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       return
     }
 
+    if (quickEraseDraggingRef.current && tool === 'delete' && deleteMode === 'quickErase' && worldPt) {
+      applyQuickEraseAt(worldPt)
+      return
+    }
+
+    if (eraseDraggingRef.current && tool === 'smoothErase' && worldPt) {
+      let changed = false
+      for (const ent of entities) {
+        if (!eraseTouchedRef.current.has(ent.id) && distanceToEntity(worldPt, ent) <= eraseRadiusMm) {
+          eraseTouchedRef.current.add(ent.id)
+          changed = true
+        }
+      }
+      if (changed) {
+        setErasePreviewIds(new Set(eraseTouchedRef.current))
+      }
+      return
+    }
+
     if (marqueeStartRef.current) {
       const st = marqueeStartRef.current
       if (Math.hypot(pt.x - st.x, pt.y - st.y) > 4) {
@@ -883,9 +1230,13 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     }
 
     if (tool === 'bridge') {
-      setHoveredSnap(findSnapAtScreen(pt.x, pt.y))
+      if (bridgeMode === 'arc' && arcFirst && arcSecond) {
+        setHoveredSnap(null)
+      } else {
+        setHoveredSnap(findSnapAtScreen(pt.x, pt.y))
+      }
       setHoveredEntityId(null)
-    } else if (tool === 'delete' && worldPt) {
+    } else if (tool === 'delete' && deleteMode === 'select' && worldPt) {
       setHoveredSnap(null)
       const hit = pickEntityAt(worldPt)
       setHoveredEntityId(hit ? hit.id : null)
@@ -900,12 +1251,27 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     if (panRef.current) {
       const wasShortRightClick = panRef.current.button === 2 && !panRef.current.moved
       panRef.current = null
-      if (wasShortRightClick && tool === 'bridge' && bridgeFirst) {
-        setBridgeFirst(null)
-        setFeedback('已取消目前補線起點。')
+      if (wasShortRightClick && tool === 'bridge') {
+        if (arcFirst || arcSecond) {
+          setArcFirst(null)
+          setArcSecond(null)
+          setFeedback(t('coord.seced.fbArcCancel'))
+        } else if (bridgeFirst) {
+          setBridgeFirst(null)
+          setFeedback(t('coord.seced.fbBridgeCancel'))
+        }
       }
       return
     }
+    if (quickEraseDraggingRef.current) {
+      finishQuickErase()
+      return
+    }
+    if (eraseDraggingRef.current) {
+      finishSmoothErase()
+      return
+    }
+
     if (!marqueeStartRef.current) return
 
     const st = marqueeStartRef.current
@@ -931,7 +1297,9 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         return next
       })
       setMarquee(null)
-      setFeedback(hits.length > 0 ? `已框選 ${hits.length} 個元素，可按 Delete 刪除。` : '框選範圍內沒有線段。')
+      setFeedback(
+        hits.length > 0 ? t('coord.seced.fbMarqueeHit', { count: hits.length }) : t('coord.seced.fbMarqueeEmpty'),
+      )
       return
     }
 
@@ -959,14 +1327,14 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.stopPropagation()
-    if (tool !== 'delete') return
+    if (tool !== 'delete' || deleteMode !== 'select') return
     const worldPt = screenToWorld(e.clientX, e.clientY)
     if (!worldPt) return
     const hit = pickEntityAt(worldPt)
     if (!hit) return
     const comp = findConnectedComponentIds(entities, hit.id)
     setSelectedIds(comp)
-    setFeedback(`已選取整條連通輪廓（共 ${comp.size} 個元素），按 Delete 可整組刪除。`)
+    setFeedback(t('coord.seced.fbDblClickChain', { count: comp.size }))
   }
 
   // ---- High-DPI Canvas 繪製 ----
@@ -1071,7 +1439,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         ctx.restore()
 
         const bcdShownDia = bcd.nominalDiameterMm ?? bcd.diameterMm
-        const bcdLabel = `BCD Ø${len.fmt(bcdShownDia, 1)} × ${bcd.count} 孔`
+        const bcdLabel = t('coord.seced.bcdLabel', { dia: len.fmt(bcdShownDia, 1), count: bcd.count })
         const labelX = c.x
         const labelY = c.y - rPx - 14
         drawCanvasPill(
@@ -1084,7 +1452,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         )
       }
 
-      // 3b. 孔距整數化參考尺寸線
+      // 3b. 孔距整數化參考尺寸線（重疊標籤依序上下錯開 ±16px 避免互蓋）
+      const placedPitchPills: { x: number; y: number; w: number }[] = []
       for (const pair of smart.distancePairs) {
         const isHoverPair = hoveredPairId === pair.id
         const pa = worldToScreen(pair.ax, pair.ay)
@@ -1119,19 +1488,74 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         ctx.stroke()
         ctx.restore()
 
-        // 在中點旁微偏移繪製標準孔距尺寸標籤（如 40.0 mm）
+        // 在中點旁繪製標準孔距尺寸標籤；若與既有標籤投影重疊，依序上下錯開 ±16px
         const mx = (pa.x + pb.x) * 0.5
         const my = (pa.y + pb.y) * 0.5
         const tagText = len.fmt(pair.targetMm, 1)
+        const estW = tagText.length * 7 + 16
+        const overlapsAt = (cy: number) =>
+          placedPitchPills.some((p) => Math.abs(mx - p.x) < (estW + p.w) * 0.5 + 4 && Math.abs(cy - p.y) < 18)
+
+        let labelY = my
+        if (overlapsAt(labelY)) {
+          for (let step = 1; step <= 6; step++) {
+            const upY = my - step * 16
+            if (!overlapsAt(upY)) {
+              labelY = upY
+              break
+            }
+            const downY = my + step * 16
+            if (!overlapsAt(downY)) {
+              labelY = downY
+              break
+            }
+          }
+        }
+        placedPitchPills.push({ x: mx, y: labelY, w: estW })
+
         drawCanvasPill(
           ctx,
           mx,
-          my,
+          labelY,
           tagText,
           isHoverPair ? '#fbbf24' : pair.alreadyAligned ? 'rgba(74, 222, 128, 0.7)' : 'rgba(251, 191, 36, 0.7)',
           isHoverPair ? '#fef3c7' : pair.alreadyAligned ? '#bbf7d0' : '#fde68a',
         )
       }
+    }
+
+    // 3.5. 繪製底層「原始輪廓參考線」（不參與點擊或吸附判定）
+    if (showOriginalOverlay && originalSegments.length > 0) {
+      ctx.save()
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'
+      ctx.lineWidth = 1
+      ctx.lineCap = 'round'
+      ctx.setLineDash([4, 4])
+      ctx.beginPath()
+      for (const e of originalSegments) {
+        if (e.kind === 'line') {
+          const p1 = worldToScreen(e.x1, e.y1)
+          const p2 = worldToScreen(e.x2, e.y2)
+          ctx.moveTo(p1.x, p1.y)
+          ctx.lineTo(p2.x, p2.y)
+        } else if (e.kind === 'circle') {
+          const c = worldToScreen(e.cx, e.cy)
+          const r = e.r * view.scale
+          ctx.moveTo(c.x + r, c.y)
+          ctx.arc(c.x, c.y, r, 0, Math.PI * 2)
+        } else {
+          const c = worldToScreen(e.cx, e.cy)
+          const r = e.r * view.scale
+          const sweep = arcSweep(e)
+          const canvasStart = -e.startAngle
+          const canvasEnd = -(e.startAngle + sweep)
+          const canvasAntiClockwise = sweep > 0
+          ctx.moveTo(c.x + r * Math.cos(canvasStart), c.y + r * Math.sin(canvasStart))
+          ctx.arc(c.x, c.y, r, canvasStart, canvasEnd, canvasAntiClockwise)
+        }
+      }
+      ctx.stroke()
+      ctx.restore()
     }
 
     // 4. 繪製所有 2D 幾何實體（支援擬合誤差紅黃綠著色）
@@ -1189,11 +1613,57 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         drawEntity(e, color, 1.6)
       }
     }
-    for (const e of entities) {
-      if (!selectedIds.has(e.id)) continue
-      drawEntity(e, '#f59e0b', 2.8)
+    if (selectedIds.size > 0) {
+      const selColor = dark ? '#00E5FF' : '#D946EF'
+      ctx.save()
+      if (dark) {
+        ctx.shadowBlur = 6
+        ctx.shadowColor = '#00E5FF'
+      }
+      for (const e of entities) {
+        if (!selectedIds.has(e.id)) continue
+        drawEntity(e, selColor, 3.8)
+      }
+      ctx.restore()
+
+      // 於已選取線段／圓弧起終點繪製亮白實心小圓點
+      ctx.save()
+      ctx.fillStyle = '#FFFFFF'
+      ctx.strokeStyle = selColor
+      ctx.lineWidth = 1.2
+      for (const e of entities) {
+        if (!selectedIds.has(e.id)) continue
+        let p1: Vec2D | null = null
+        let p2: Vec2D | null = null
+        if (e.kind === 'line') {
+          p1 = worldToScreen(e.x1, e.y1)
+          p2 = worldToScreen(e.x2, e.y2)
+        } else if (e.kind === 'arc') {
+          p1 = worldToScreen(e.cx + e.r * Math.cos(e.startAngle), e.cy + e.r * Math.sin(e.startAngle))
+          p2 = worldToScreen(e.cx + e.r * Math.cos(e.endAngle), e.cy + e.r * Math.sin(e.endAngle))
+        }
+        if (p1) {
+          ctx.beginPath()
+          ctx.arc(p1.x, p1.y, 3.2, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        }
+        if (p2) {
+          ctx.beginPath()
+          ctx.arc(p2.x, p2.y, 3.2, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
     }
-    if (hoveredEntityId !== null) {
+    if (erasePreviewIds.size > 0) {
+      for (const e of entities) {
+        if (!erasePreviewIds.has(e.id)) continue
+        drawEntity(e, '#ef4444', 3.2)
+      }
+    }
+    if (hoveredEntityId !== null && !selectedIds.has(hoveredEntityId)) {
       const hEnt = entities.find((e) => e.id === hoveredEntityId)
       if (hEnt) drawEntity(hEnt, '#f87171', 3.0)
     }
@@ -1277,9 +1747,86 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       }
     }
 
-    // 7. 端點補線：懸停即時吸附十字準星、鎖定起點標記與虛線橡皮筋預覽
+    // 7. 端點補線（直線補線 / 三點拉弧）：懸停即時吸附十字準星、鎖定控制點與高對比虛線預覽
     if (tool === 'bridge') {
-      if (bridgeFirst) {
+      if (bridgeMode === 'arc') {
+        const arcPreviewColor = dark ? '#38bdf8' : '#1e6bff'
+        const ctrlStroke = dark ? '#22c55e' : '#059669'
+        const ctrlFill = dark ? 'rgba(34, 197, 94, 0.28)' : 'rgba(5, 150, 105, 0.22)'
+        const drawCtrlPoint = (pt: Vec2D, label: string, color = ctrlStroke, fill = ctrlFill) => {
+          const sp = worldToScreen(pt.x, pt.y)
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(sp.x, sp.y, 6.5, 0, Math.PI * 2)
+          ctx.fillStyle = fill
+          ctx.fill()
+          ctx.strokeStyle = color
+          ctx.lineWidth = 2
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(sp.x, sp.y, 2.4, 0, Math.PI * 2)
+          ctx.fillStyle = color
+          ctx.fill()
+          ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace'
+          ctx.fillStyle = color
+          ctx.textAlign = 'left'
+          ctx.textBaseline = 'bottom'
+          ctx.fillText(label, sp.x + 8, sp.y - 6)
+          ctx.restore()
+        }
+
+        if (arcFirst && !arcSecond) {
+          const p1 = worldToScreen(arcFirst.x, arcFirst.y)
+          const target = hoveredSnap ?? cursorWorld
+          if (target) {
+            const p2 = worldToScreen(target.x, target.y)
+            ctx.save()
+            ctx.beginPath()
+            ctx.setLineDash([6, 4])
+            ctx.strokeStyle = hoveredSnap ? arcPreviewColor : dark ? 'rgba(56, 189, 248, 0.75)' : 'rgba(30, 107, 255, 0.75)'
+            ctx.lineWidth = 1.8
+            ctx.moveTo(p1.x, p1.y)
+            ctx.lineTo(p2.x, p2.y)
+            ctx.stroke()
+            ctx.restore()
+          }
+          drawCtrlPoint(arcFirst, 'P1')
+        } else if (arcFirst && arcSecond) {
+          if (cursorWorld) {
+            const preview = computeThreePointArc(arcFirst, arcSecond, cursorWorld)
+            ctx.save()
+            ctx.beginPath()
+            ctx.setLineDash([7, 4])
+            ctx.strokeStyle = arcPreviewColor
+            ctx.lineWidth = 2.4
+            ctx.lineCap = 'round'
+            if (preview.kind === 'arc') {
+              const c = worldToScreen(preview.cx, preview.cy)
+              const canvasStart = -preview.startAngle
+              const canvasEnd = -(preview.startAngle + preview.sweep)
+              const canvasAntiClockwise = preview.sweep > 0
+              ctx.arc(c.x, c.y, preview.r * view.scale, canvasStart, canvasEnd, canvasAntiClockwise)
+            } else {
+              const p1 = worldToScreen(arcFirst.x, arcFirst.y)
+              const p2 = worldToScreen(arcSecond.x, arcSecond.y)
+              ctx.moveTo(p1.x, p1.y)
+              ctx.lineTo(p2.x, p2.y)
+            }
+            ctx.stroke()
+            ctx.restore()
+          }
+          drawCtrlPoint(arcFirst, 'P1')
+          drawCtrlPoint(arcSecond, 'P2')
+          if (cursorWorld) {
+            drawCtrlPoint(
+              cursorWorld,
+              'P3',
+              arcPreviewColor,
+              dark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(30, 107, 255, 0.20)',
+            )
+          }
+        }
+      } else if (bridgeFirst) {
         const p1 = worldToScreen(bridgeFirst.x, bridgeFirst.y)
         const target = hoveredSnap ?? cursorWorld
         if (target) {
@@ -1334,7 +1881,34 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       }
     }
 
-    // 8. 框選矩形
+    // 8. 框選矩形、快速橡皮擦與修平凹槽筆刷游標
+    if (tool === 'delete' && deleteMode === 'quickErase' && cursorWorld) {
+      const cp = worldToScreen(cursorWorld.x, cursorWorld.y)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(cp.x, cp.y, quickEraseRadiusPx, 0, Math.PI * 2)
+      ctx.fillStyle = quickEraseDraggingRef.current ? 'rgba(239, 68, 68, 0.18)' : 'rgba(239, 68, 68, 0.08)'
+      ctx.fill()
+      ctx.strokeStyle = '#ef4444'
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([4, 3])
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (tool === 'smoothErase' && cursorWorld) {
+      const cp = worldToScreen(cursorWorld.x, cursorWorld.y)
+      const rPx = Math.max(4, eraseRadiusMm * view.scale)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(cp.x, cp.y, rPx, 0, Math.PI * 2)
+      ctx.fillStyle = eraseDraggingRef.current ? 'rgba(239, 68, 68, 0.16)' : 'rgba(239, 68, 68, 0.08)'
+      ctx.fill()
+      ctx.strokeStyle = '#ef4444'
+      ctx.lineWidth = 1.4
+      ctx.setLineDash([4, 3])
+      ctx.stroke()
+      ctx.restore()
+    }
     if (marquee) {
       const rx = Math.min(marquee.x0, marquee.x1)
       const ry = Math.min(marquee.y0, marquee.y1)
@@ -1375,15 +1949,24 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
     view,
     entities,
     selectedIds,
+    erasePreviewIds,
+    eraseRadiusMm,
     hoveredEntityId,
     openEndpoints,
     tool,
+    deleteMode,
+    quickEraseRadiusPx,
+    bridgeMode,
     bridgeFirst,
+    arcFirst,
+    arcSecond,
     hoveredSnap,
     cursorWorld,
     marquee,
     worldToScreen,
     len,
+    showOriginalOverlay,
+    originalSegments,
     showDeviation,
     deviation,
     showSmartAnnotations,
@@ -1432,7 +2015,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
       data-test="section-editor-modal"
       role="dialog"
       aria-modal="true"
-      aria-label={`2D 剖面細修畫布 — ${section.name}`}
+      aria-label={t('coord.seced.modalAria', { name: secLabel })}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -1445,13 +2028,29 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         {/* 頂部標題與全域動作列 */}
         <header className="sec-ed-head">
           <div className="sec-ed-title">
-            <h2>細修剖面：{section.name} ({axisInfo.planeLabel} 平面)</h2>
-            <span className="sec-ed-layer">圖層：{layerName}</span>
+            <h2>
+              {t('coord.seced.heading', { name: secLabel, plane: axisInfo.planeLabel })}
+            </h2>
+            <span className="sec-ed-layer">
+              {t('coord.seced.layer', { name: layerName })}
+            </span>
           </div>
           <div className="sec-ed-head-actions">
             <label
               className="sec-ed-head-toggle"
-              title="以綠、黃、紅三色標示修線後輪廓與原始掃描剖面的誤差範圍"
+              title={t('coord.seced.origOverlayTitle')}
+            >
+              <input
+                type="checkbox"
+                data-test="sec-ed-toggle-original"
+                checked={showOriginalOverlay}
+                onChange={(e) => setShowOriginalOverlay(e.target.checked)}
+              />
+              <span>{t('coord.seced.origOverlay')}</span>
+            </label>
+            <label
+              className="sec-ed-head-toggle"
+              title={t('coord.seced.fitErrTitle')}
             >
               <input
                 type="checkbox"
@@ -1459,11 +2058,11 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 checked={showDeviation}
                 onChange={(e) => setShowDeviation(e.target.checked)}
               />
-              <span>顯示擬合誤差</span>
+              <span>{t('coord.seced.fitErr')}</span>
             </label>
             <label
               className="sec-ed-head-toggle"
-              title="於畫布上顯示孔位編號、整數化孔距尺寸線與 BCD 虛線分度圓"
+              title={t('coord.seced.smartOverlayTitle')}
             >
               <input
                 type="checkbox"
@@ -1471,7 +2070,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 checked={showSmartAnnotations}
                 onChange={(e) => setShowSmartAnnotations(e.target.checked)}
               />
-              <span>孔距 / BCD 標註</span>
+              <span>{t('coord.seced.smartOverlay')}</span>
             </label>
             <span className="sec-ed-vdiv" />
             <button
@@ -1479,32 +2078,32 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
               data-test="sec-ed-undo"
               disabled={undoStack.length === 0}
               onClick={handleUndo}
-              title="復原上一步修改（Ctrl+Z）"
+              title={t('coord.seced.undoTitle')}
             >
-              復原 ({undoStack.length})
+              {t('coord.seced.undoCount', { count: undoStack.length })}
             </button>
             <button
               type="button"
               data-test="sec-ed-reset"
               onClick={handleResetRaw}
-              title="捨棄目前修線結果，重新載入原始掃描剖面"
+              title={t('coord.seced.resetTitle')}
             >
-              重設原始
+              {t('coord.seced.reset')}
             </button>
             <button
               type="button"
               data-test="sec-ed-fit"
               onClick={() => fitView()}
-              title="縮放至全部輪廓（快捷鍵 F）"
+              title={t('coord.seced.fitTitle')}
             >
-              重設視角
+              {t('coord.seced.fit')}
             </button>
             <span className="sec-ed-vdiv" />
             <button type="button" data-test="sec-ed-cancel" onClick={onClose}>
-              取消
+              {t('coord.common.cancel')}
             </button>
             <button type="button" className="primary" data-test="sec-ed-apply" onClick={handleApply}>
-              套用修改
+              {t('coord.seced.apply')}
             </button>
           </div>
         </header>
@@ -1512,7 +2111,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
         {/* 主體：左側修線工具 + 中央互動 2D 畫布 + 右側模組 2 智慧歸整面板 */}
         <div className="sec-ed-body">
           <aside className="sec-ed-tools">
-            <div className="sec-ed-tooltabs" role="tablist" aria-label="2D 修線工具">
+            <div className="sec-ed-tooltabs" role="tablist" aria-label={t('coord.seced.toolsAria')}>
               <button
                 type="button"
                 role="tab"
@@ -1522,10 +2121,12 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 onClick={() => {
                   setTool('delete')
                   setBridgeFirst(null)
+                  setArcFirst(null)
+                  setArcSecond(null)
                 }}
               >
                 <span className="sec-ed-tab-idx">1</span>
-                <span>框選／點選刪除</span>
+                <span>{t('coord.seced.tabDelete')}</span>
               </button>
               <button
                 type="button"
@@ -1539,7 +2140,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 }}
               >
                 <span className="sec-ed-tab-idx">2</span>
-                <span>端點補線</span>
+                <span>{t('coord.seced.tabBridge')}</span>
                 {openEndpoints.length > 0 && <span className="sec-ed-pill warn">{openEndpoints.length}</span>}
               </button>
               <button
@@ -1551,10 +2152,12 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 onClick={() => {
                   setTool('simplify')
                   setBridgeFirst(null)
+                  setArcFirst(null)
+                  setArcSecond(null)
                 }}
               >
                 <span className="sec-ed-tab-idx">3</span>
-                <span>簡化與淨化</span>
+                <span>{t('coord.seced.tabSimplify')}</span>
               </button>
               <button
                 type="button"
@@ -1565,38 +2168,127 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 onClick={() => {
                   setTool('ortho')
                   setBridgeFirst(null)
+                  setArcFirst(null)
+                  setArcSecond(null)
                 }}
               >
                 <span className="sec-ed-tab-idx">4</span>
-                <span>角度正交吸附</span>
+                <span>{t('coord.seced.tabOrtho')}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tool === 'smoothErase'}
+                className={tool === 'smoothErase' ? 'sec-ed-tab active' : 'sec-ed-tab'}
+                data-test="sec-ed-tool-smooth-erase"
+                onClick={() => {
+                  setTool('smoothErase')
+                  setBridgeFirst(null)
+                  setArcFirst(null)
+                  setArcSecond(null)
+                  setSelectedIds(new Set())
+                }}
+              >
+                <span className="sec-ed-tab-idx">5</span>
+                <span>{t('coord.seced.tabSmoothErase')}</span>
               </button>
             </div>
 
             <div className="sec-ed-toolpanel">
               {tool === 'delete' && (
                 <div className="sec-ed-panel-block">
-                  <h3>框選／點選刪除</h3>
-                  <p className="sec-ed-desc">
-                    在畫布上拖曳框選或點擊線段（雙擊可選取整條連通輪廓、按住 Shift 可加選），完成後按 Delete 或點擊下方按鈕移除掃描雜訊。
-                  </p>
-                  <button
-                    type="button"
-                    className={selectedIds.size > 0 ? 'primary block' : 'block'}
-                    data-test="sec-ed-delete-selected"
-                    disabled={selectedIds.size === 0}
-                    onClick={handleDeleteSelected}
+                  <h3>{t('coord.seced.tabDelete')}</h3>
+                  <div
+                    role="group"
+                    aria-label={t('coord.seced.delModeAria')}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 4,
+                      padding: 3,
+                      borderRadius: 6,
+                      background: 'var(--bg-subtle, rgba(127, 127, 127, 0.12))',
+                      border: '1px solid var(--floating-border, rgba(127, 127, 127, 0.22))',
+                      marginBottom: 8,
+                    }}
                   >
-                    刪除已選取（{selectedIds.size}）
-                  </button>
-                  {selectedIds.size > 0 && (
-                    <button type="button" className="block" onClick={() => setSelectedIds(new Set())}>
-                      清除選取
+                    <button
+                      type="button"
+                      data-test="sec-ed-delete-mode-select"
+                      className={deleteMode === 'select' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setDeleteMode('select')
+                        setFeedback(t('coord.seced.fbSelectMode'))
+                      }}
+                    >
+                      {t('coord.seced.delSelectBtn')}
                     </button>
+                    <button
+                      type="button"
+                      data-test="sec-ed-delete-mode-quick-erase"
+                      className={deleteMode === 'quickErase' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setDeleteMode('quickErase')
+                        setSelectedIds(new Set())
+                        setHoveredEntityId(null)
+                        setFeedback(t('coord.seced.fbQuickEraseMode'))
+                      }}
+                    >
+                      {t('coord.seced.delQuickEraseBtn')}
+                    </button>
+                  </div>
+
+                  {deleteMode === 'select' ? (
+                    <>
+                      <p className="sec-ed-desc">{t('coord.seced.delSelectDesc')}</p>
+                      <button
+                        type="button"
+                        className={selectedIds.size > 0 ? 'primary block' : 'block'}
+                        data-test="sec-ed-delete-selected"
+                        disabled={selectedIds.size === 0}
+                        onClick={handleDeleteSelected}
+                      >
+                        {t('coord.seced.delSelectedBtn', { count: selectedIds.size })}
+                      </button>
+                      {selectedIds.size > 0 && (
+                        <button type="button" className="block" onClick={() => setSelectedIds(new Set())}>
+                          {t('coord.seced.clearSelection')}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="sec-ed-desc">{t('coord.seced.delQuickEraseDesc')}</p>
+                      <div className="sec-ed-sliderblock">
+                        <div className="sec-ed-sliderhead">
+                          <span>{t('coord.seced.eraserRadius')}</span>
+                          <b>{quickEraseRadiusPx} px</b>
+                        </div>
+                        <input
+                          type="range"
+                          min={6}
+                          max={40}
+                          step={2}
+                          data-test="sec-ed-quick-erase-radius"
+                          value={quickEraseRadiusPx}
+                          onChange={(e) => {
+                            const v = Number(e.target.value)
+                            if (Number.isFinite(v)) setQuickEraseRadiusPx(v)
+                          }}
+                        />
+                        <div className="sec-ed-sliderbounds">
+                          <span>{t('coord.seced.eraserFine')}</span>
+                          <span>{t('coord.seced.eraserWide')}</span>
+                        </div>
+                      </div>
+                    </>
                   )}
 
                   <div className="sec-ed-sep" />
                   <label className="sec-ed-field">
-                    <span>碎線長度上限（{len.word()}）</span>
+                    <span>{t('coord.seced.maxFragLen', { unit: len.word() })}</span>
                     <input
                       type="number"
                       min={0.1}
@@ -1615,30 +2307,159 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                     data-test="sec-ed-remove-fragments"
                     onClick={handleRemoveFragments}
                   >
-                    一鍵清除孤立碎線
+                    {t('coord.seced.removeFragments')}
                   </button>
+                </div>
+              )}
+
+              {tool === 'smoothErase' && (
+                <div className="sec-ed-panel-block">
+                  <h3>{t('coord.seced.smoothEraseTitle')}</h3>
+                  <p className="sec-ed-desc">
+                    {smoothEraseMode === 'line'
+                      ? t('coord.seced.smoothEraseLineDesc')
+                      : t('coord.seced.smoothEraseCurveDesc')}
+                  </p>
+                  <div
+                    role="group"
+                    aria-label={t('coord.seced.smoothEraseModeAria')}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 4,
+                      padding: 3,
+                      borderRadius: 6,
+                      background: 'var(--bg-subtle, rgba(127, 127, 127, 0.12))',
+                      border: '1px solid var(--floating-border, rgba(127, 127, 127, 0.22))',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      data-test="sec-ed-smooth-erase-mode-line"
+                      className={smoothEraseMode === 'line' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setSmoothEraseMode('line')
+                        setFeedback(t('coord.seced.fbLineBridgeMode'))
+                      }}
+                    >
+                      {t('coord.seced.lineBridgeBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      data-test="sec-ed-smooth-erase-mode-curve"
+                      className={smoothEraseMode === 'curve' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setSmoothEraseMode('curve')
+                        setFeedback(t('coord.seced.fbCurveBridgeMode'))
+                      }}
+                    >
+                      {t('coord.seced.curveBridgeBtn')}
+                    </button>
+                  </div>
+                  <label className="sec-ed-field">
+                    <span>{t('coord.seced.brushRadius', { unit: len.word() })}</span>
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={30}
+                      step={0.5}
+                      data-test="sec-ed-erase-radius"
+                      value={Number(len.toDisplay(eraseRadiusMm).toFixed(2))}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (Number.isFinite(v) && v > 0) setEraseRadiusMm(len.fromDisplay(v))
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={20}
+                    step={0.5}
+                    value={Math.min(20, Math.max(0.5, eraseRadiusMm))}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (Number.isFinite(v)) setEraseRadiusMm(v)
+                    }}
+                  />
                 </div>
               )}
 
               {tool === 'bridge' && (
                 <div className="sec-ed-panel-block">
-                  <h3>端點補線（修補缺口）</h3>
+                  <h3>{t('coord.seced.bridgeTitle')}</h3>
+                  <div
+                    role="group"
+                    aria-label={t('coord.seced.bridgeModeAria')}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 4,
+                      padding: 3,
+                      borderRadius: 6,
+                      background: 'var(--bg-subtle, rgba(127, 127, 127, 0.12))',
+                      border: '1px solid var(--floating-border, rgba(127, 127, 127, 0.22))',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      data-test="sec-ed-bridge-mode-line"
+                      className={bridgeMode === 'line' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setBridgeMode('line')
+                        setArcFirst(null)
+                        setArcSecond(null)
+                        setFeedback(t('coord.seced.fbBridgeLineMode'))
+                      }}
+                    >
+                      {t('coord.seced.bridgeLineBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      data-test="sec-ed-bridge-mode-arc"
+                      className={bridgeMode === 'arc' ? 'primary' : ''}
+                      style={{ margin: 0, padding: '5px 6px', fontSize: 12 }}
+                      onClick={() => {
+                        setBridgeMode('arc')
+                        setBridgeFirst(null)
+                        setArcFirst(null)
+                        setArcSecond(null)
+                        setFeedback(arcHintText)
+                      }}
+                    >
+                      {t('coord.seced.bridgeArcBtn')}
+                    </button>
+                  </div>
                   <p className="sec-ed-desc">
-                    已自動以橘色標示所有未閉合端點。依序點擊兩個開放端點即可連成直線修補缺口。
+                    {bridgeMode === 'arc' ? arcHintText : t('coord.seced.bridgeLineDesc')}
                   </p>
                   <div className="sec-ed-statrow">
-                    <span>目前開放端點</span>
-                    <b className={openEndpoints.length === 0 ? 'ok' : 'warn'}>{openEndpoints.length} 個</b>
+                    <span>{t('coord.seced.openEndpoints')}</span>
+                    <b className={openEndpoints.length === 0 ? 'ok' : 'warn'}>
+                      {t('coord.seced.openCount', { count: openEndpoints.length })}
+                    </b>
                   </div>
-                  {bridgeFirst && (
+                  {bridgeMode === 'line' && bridgeFirst && (
+                    <div className="sec-ed-callout">{t('coord.seced.bridgeFirstCallout')}</div>
+                  )}
+                  {bridgeMode === 'arc' && (
                     <div className="sec-ed-callout">
-                      已鎖定第一端點，請點擊目標端點連線，或按 Esc 取消。
+                      {!arcFirst
+                        ? t('coord.seced.arcStep1')
+                        : !arcSecond
+                          ? t('coord.seced.arcStep2')
+                          : t('coord.seced.arcStep3')}
                     </div>
                   )}
 
                   <div className="sec-ed-sep" />
                   <label className="sec-ed-field">
-                    <span>最大橋接距離（{len.word()}）</span>
+                    <span>{t('coord.seced.maxBridgeGap', { unit: len.word() })}</span>
                     <input
                       type="number"
                       min={0.1}
@@ -1659,20 +2480,18 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                     disabled={openEndpoints.length < 2}
                     onClick={handleAutoBridge}
                   >
-                    自動橋接小缺口（&lt; {len.fmt(autoBridgeMm, 1)}）
+                    {t('coord.seced.autoBridgeBtn', { max: len.fmt(autoBridgeMm, 1) })}
                   </button>
                 </div>
               )}
 
               {tool === 'simplify' && (
                 <div className="sec-ed-panel-block">
-                  <h3>簡化與淨化</h3>
-                  <p className="sec-ed-desc">
-                    以 Douglas-Peucker 演算法消除多餘節點與鋸齒感，並自動將圓孔與平滑曲線歸整為標準圓與圓弧。
-                  </p>
+                  <h3>{t('coord.seced.tabSimplify')}</h3>
+                  <p className="sec-ed-desc">{t('coord.seced.simplifyDesc')}</p>
                   <div className="sec-ed-sliderblock">
                     <div className="sec-ed-sliderhead">
-                      <span>容許誤差</span>
+                      <span>{t('coord.seced.tolerance')}</span>
                       <b>{len.fmt(simplifyTolMm, 2)}</b>
                     </div>
                     <input
@@ -1685,8 +2504,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                       onChange={(e) => setSimplifyTolMm(Number(e.target.value))}
                     />
                     <div className="sec-ed-sliderbounds">
-                      <span>精細 {len.fmt(0.02, 2)}</span>
-                      <span>平滑 {len.fmt(1.0, 1)}</span>
+                      <span>{t('coord.seced.tolFine', { val: len.fmt(0.02, 2) })}</span>
+                      <span>{t('coord.seced.tolSmooth', { val: len.fmt(1.0, 1) })}</span>
                     </div>
                   </div>
                   <button
@@ -1696,19 +2515,17 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                     disabled={entities.length === 0}
                     onClick={handleSimplify}
                   >
-                    套用簡化與圓弧歸整
+                    {t('coord.seced.applySimplify')}
                   </button>
                 </div>
               )}
 
               {tool === 'ortho' && (
                 <div className="sec-ed-panel-block">
-                  <h3>角度正交吸附</h3>
-                  <p className="sec-ed-desc">
-                    自動偵測接近水平（0°）或垂直（90°）的線段並拉正為精確正交角度，同時鎖定相鄰轉角確保輪廓密合。
-                  </p>
+                  <h3>{t('coord.seced.tabOrtho')}</h3>
+                  <p className="sec-ed-desc">{t('coord.seced.orthoDesc')}</p>
                   <label className="sec-ed-field">
-                    <span>吸附夾角上限（°）</span>
+                    <span>{t('coord.seced.maxSnapAngle')}</span>
                     <input
                       type="number"
                       min={0.5}
@@ -1729,7 +2546,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                     disabled={entities.length === 0}
                     onClick={handleOrthoSnap}
                   >
-                    一鍵拉正（&lt; {orthoAngleDeg.toFixed(1)}°）
+                    {t('coord.seced.orthoBtn', { deg: orthoAngleDeg.toFixed(1) })}
                   </button>
                 </div>
               )}
@@ -1738,19 +2555,21 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
             {/* 統計摘要卡 */}
             <div className="sec-ed-summary">
               <div className="sec-ed-statrow">
-                <span>幾何總數</span>
+                <span>{t('coord.seced.totalEntities')}</span>
                 <b>{counts.total}</b>
               </div>
               <div className="sec-ed-statrow">
-                <span>直線 / 圓弧 / 圓</span>
+                <span>{t('coord.seced.linesArcsCircles')}</span>
                 <b>
                   {counts.lines} / {counts.arcs} / {counts.circles}
                 </b>
               </div>
               <div className="sec-ed-statrow">
-                <span>閉合狀態</span>
+                <span>{t('coord.seced.closure')}</span>
                 <b className={openEndpoints.length === 0 ? 'ok' : 'warn'}>
-                  {openEndpoints.length === 0 ? '完全閉合' : `${openEndpoints.length} 處開放`}
+                  {openEndpoints.length === 0
+                    ? t('coord.seced.closed')
+                    : t('coord.seced.openGaps', { count: openEndpoints.length })}
                 </b>
               </div>
             </div>
@@ -1784,30 +2603,55 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
               }}
             />
 
+            {tool === 'bridge' && bridgeMode === 'arc' && (
+              <div
+                data-test="sec-ed-arc-hint"
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  pointerEvents: 'none',
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  background: 'var(--floating-bg)',
+                  border: '1px solid var(--floating-border)',
+                  boxShadow: 'var(--floating-shadow)',
+                  color: 'var(--ink)',
+                  fontSize: 12,
+                  fontWeight: 500,
+                  whiteSpace: 'nowrap',
+                  backdropFilter: 'blur(10px)',
+                }}
+              >
+                {arcHintText}
+              </div>
+            )}
+
             {/* 擬合誤差紅黃綠圖例（顯示擬合誤差開啟時常駐於畫布右下角） */}
             {showDeviation && (
               <div className="sec-ed-dev-legend" data-test="sec-ed-deviation-legend">
                 <div className="sec-ed-dev-legend-head">
-                  <span>擬合誤差著色</span>
+                  <span>{t('coord.seced.fitErrMap')}</span>
                   {deviation && (
-                    <b>最大 {len.fmt(deviation.maxErrMm, 2)}</b>
+                    <b>{t('coord.seced.maxErr', { val: len.fmt(deviation.maxErrMm, 2) })}</b>
                   )}
                 </div>
                 <div className="sec-ed-dev-row">
                   <i className="swatch green" />
-                  <span>&lt; {len.fmt(DEV_GREEN_MAX_MM, 2)} 精準貼合</span>
+                  <span>&lt; {len.fmt(DEV_GREEN_MAX_MM, 2)} {t('coord.seced.tightFit')}</span>
                   <b>{devGreenPct}%</b>
                 </div>
                 <div className="sec-ed-dev-row">
                   <i className="swatch yellow" />
                   <span>
-                    {len.fmt(DEV_GREEN_MAX_MM, 2, { bare: true })}–{len.fmt(DEV_YELLOW_MAX_MM, 2)} 輕微偏差
+                    {len.fmt(DEV_GREEN_MAX_MM, 2, { bare: true })}–{len.fmt(DEV_YELLOW_MAX_MM, 2)} {t('coord.seced.minorDev')}
                   </span>
                   <b>{devYellowPct}%</b>
                 </div>
                 <div className="sec-ed-dev-row">
                   <i className="swatch red" />
-                  <span>&gt; {len.fmt(DEV_YELLOW_MAX_MM, 2)} 偏差過大（建議檢查）</span>
+                  <span>&gt; {len.fmt(DEV_YELLOW_MAX_MM, 2)} {t('coord.seced.highDev')}</span>
                   <b>{devRedPct}%</b>
                 </div>
               </div>
@@ -1817,27 +2661,27 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
           {/* 右側「模組 2 智慧歸整」偵測與控制面板 */}
           <aside className="sec-ed-smart" data-test="sec-ed-smart-panel">
             <div className="sec-ed-smart-head">
-              <b>智慧歸整</b>
-              <span>自動對齊偵測</span>
+              <b>{t('coord.seced.smartSnap')}</b>
+              <span>{t('coord.seced.autoDetect')}</span>
             </div>
 
             <div className="sec-ed-smart-body">
               {/* 區塊 A：公制標準孔徑偵測與一鍵歸整 */}
               <section className="sec-ed-smart-sec" data-test="sec-ed-metric-holes">
                 <div className="sec-ed-smart-sechead">
-                  <h3>公制標準孔徑</h3>
+                  <h3>{t('coord.seced.metricHoles')}</h3>
                   <span className="sec-ed-smart-count">
                     {smart.holes.length > 0
-                      ? `${smart.suggestedHoles.length} / ${smart.holes.length} 孔`
-                      : '0 孔'}
+                      ? t('coord.seced.holeRatio', { matched: smart.suggestedHoles.length, total: smart.holes.length })
+                      : t('coord.seced.zeroHoles')}
                   </span>
                 </div>
 
                 {smart.suggestedHoles.length === 0 ? (
                   <p className="sec-ed-smart-empty">
                     {smart.holes.length === 0
-                      ? '尚未偵測到封閉類圓形孔洞（可先執行補線或清除雜訊）。'
-                      : `已偵測 ${smart.holes.length} 個圓孔，但孔徑皆超出 M3–M12 標準表 ±0.25 範圍。`}
+                      ? t('coord.seced.noHoles')
+                      : t('coord.seced.holesOutOfRange', { count: smart.holes.length })}
                   </p>
                 ) : (
                   <>
@@ -1863,13 +2707,13 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                               <span className="sec-ed-hole-code">{hole.label}</span>
                               <div className="sec-ed-hole-info">
                                 <span className="sec-ed-hole-main">
-                                  實測 Ø{len.fmt(hole.diameterMm, 2)} → 建議 {sug.spec} Ø
+                                  {t('coord.seced.measPrefix')} Ø{len.fmt(hole.diameterMm, 2)} → {sug.spec} Ø
                                   {len.fmt(sug.diameterMm, 1)}
                                 </span>
                                 <span className="sec-ed-hole-sub">
                                   {hole.alreadySnapped
-                                    ? '已歸整為標準精準圓'
-                                    : `誤差 ${hole.suggestionDeltaMm !== null && hole.suggestionDeltaMm >= 0 ? '+' : ''}${len.fmt(hole.suggestionDeltaMm ?? 0, 2)} · 擬合 RMS ${len.fmt(hole.rmsErrMm, 2)}`}
+                                    ? t('coord.seced.snappedExact')
+                                    : `${t('coord.seced.errPrefix')} ${hole.suggestionDeltaMm !== null && hole.suggestionDeltaMm >= 0 ? '+' : ''}${len.fmt(hole.suggestionDeltaMm ?? 0, 2)} · RMS ${len.fmt(hole.rmsErrMm, 2)}`}
                                 </span>
                               </div>
                             </label>
@@ -1887,8 +2731,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                         onClick={handleSnapAllMetricHoles}
                       >
                         {actionableHoles.length > 0
-                          ? `一鍵歸整所有標準孔（${actionableHoles.length}）`
-                          : '所有標準孔皆已歸整'}
+                          ? t('coord.seced.snapAllHoles', { count: actionableHoles.length })
+                          : t('coord.seced.allHolesSnapped')}
                       </button>
                       {actionableHoles.length > 0 && checkedActionableHoles.length < actionableHoles.length && (
                         <button
@@ -1898,7 +2742,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                           disabled={checkedActionableHoles.length === 0}
                           onClick={handleSnapCheckedMetricHoles}
                         >
-                          僅歸整已勾選孔位（{checkedActionableHoles.length}）
+                          {t('coord.seced.snapCheckedHoles', { count: checkedActionableHoles.length })}
                         </button>
                       )}
                     </div>
@@ -1909,7 +2753,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                 {smart.holes.length > smart.suggestedHoles.length && (
                   <div className="sec-ed-other-holes">
                     <span className="sec-ed-other-title">
-                      其他偵測圓孔（{smart.holes.length - smart.suggestedHoles.length}）
+                      {t('coord.seced.otherHoles', { count: smart.holes.length - smart.suggestedHoles.length })}
                     </span>
                     <div className="sec-ed-other-chips">
                       {smart.holes
@@ -1932,14 +2776,14 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
               {/* 區塊 B：孔距整數化與一鍵微調對齊 */}
               <section className="sec-ed-smart-sec" data-test="sec-ed-hole-pitches">
                 <div className="sec-ed-smart-sechead">
-                  <h3>孔距整數化對齊</h3>
-                  <span className="sec-ed-smart-count">{smart.distancePairs.length} 組</span>
+                  <h3>{t('coord.seced.holePitch')}</h3>
+                  <span className="sec-ed-smart-count">
+                    {t('coord.seced.groupCount', { count: smart.distancePairs.length })}
+                  </span>
                 </div>
 
                 {smart.distancePairs.length === 0 ? (
-                  <p className="sec-ed-smart-empty">
-                    未偵測到落在 0.5 / 1.0 倍數 ±0.15 範圍內的孔心距。
-                  </p>
+                  <p className="sec-ed-smart-empty">{t('coord.seced.noPitches')}</p>
                 ) : (
                   <>
                     <ul className="sec-ed-smart-list compact">
@@ -1956,7 +2800,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                             </span>
                             <span className="sec-ed-pitch-val">
                               {pair.alreadyAligned
-                                ? `已對齊 ${len.fmt(pair.targetMm, 1)}`
+                                ? t('coord.seced.alignedPitch', { val: len.fmt(pair.targetMm, 1) })
                                 : `${len.fmt(pair.measuredMm, 2)} → ${len.fmt(pair.targetMm, 1)}`}
                             </span>
                           </div>
@@ -1966,7 +2810,7 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                               className="sec-ed-mini-btn"
                               onClick={() => handleAlignSinglePitch(pair)}
                             >
-                              微調
+                              {t('coord.seced.snapMini')}
                             </button>
                           )}
                         </li>
@@ -1980,8 +2824,8 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                       onClick={handleAlignAllPitches}
                     >
                       {unalignedPairs.length > 0
-                        ? `一鍵微調對齊所有孔距（${unalignedPairs.length}）`
-                        : '偵測孔距皆已對齊'}
+                        ? t('coord.seced.alignAllPitches', { count: unalignedPairs.length })
+                        : t('coord.seced.allPitchesAligned')}
                     </button>
                   </>
                 )}
@@ -1990,14 +2834,14 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
               {/* 區塊 C：圓周陣列（BCD）偵測 */}
               <section className="sec-ed-smart-sec" data-test="sec-ed-bcd-list">
                 <div className="sec-ed-smart-sechead">
-                  <h3>圓周陣列（BCD）</h3>
-                  <span className="sec-ed-smart-count">{smart.bcds.length} 組</span>
+                  <h3>{t('coord.seced.bcdTitle')}</h3>
+                  <span className="sec-ed-smart-count">
+                    {t('coord.seced.groupCount', { count: smart.bcds.length })}
+                  </span>
                 </div>
 
                 {smart.bcds.length === 0 ? (
-                  <p className="sec-ed-smart-empty">
-                    未偵測到 3 孔以上同徑共圓之分度圓陣列（半徑誤差 &lt; 0.25）。
-                  </p>
+                  <p className="sec-ed-smart-empty">{t('coord.seced.noBcd')}</p>
                 ) : (
                   <ul className="sec-ed-smart-list compact">
                     {smart.bcds.map((bcd) => {
@@ -2010,13 +2854,19 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
                           onMouseLeave={() => setHoveredBcdId(null)}
                         >
                           <div className="sec-ed-bcd-main">
-                            BCD Ø{len.fmt(shownDia, 1)} × {bcd.count} 孔
+                            {t('coord.seced.bcdLabel', { dia: len.fmt(shownDia, 1), count: bcd.count })}
                           </div>
                           <div className="sec-ed-bcd-sub">
-                            實測 Ø{len.fmt(bcd.diameterMm, 2)} · 徑向最大誤差 {len.fmt(bcd.maxRadialErrMm, 2)}
+                            {t('coord.seced.bcdSub1', {
+                              dia: len.fmt(bcd.diameterMm, 2),
+                              err: len.fmt(bcd.maxRadialErrMm, 2),
+                            })}
                           </div>
                           <div className="sec-ed-bcd-sub">
-                            孔位：{bcd.holeLabels.join('、')}（均徑 Ø{len.fmt(bcd.avgHoleDiameterMm, 2)}）
+                            {t('coord.seced.bcdSub2', {
+                              labels: bcd.holeLabels.join(t('coord.common.listSep')),
+                              avg: len.fmt(bcd.avgHoleDiameterMm, 2),
+                            })}
                           </div>
                         </li>
                       )
@@ -2035,15 +2885,31 @@ function SectionEditorModalInner({ section, initialData, onApply, onClose }: Sec
             <span className="sec-ed-coords" data-test="sec-ed-status-debug">
               {tool === 'bridge'
                 ? hoveredSnap
-                  ? `模式：端點補線 | 已吸附${hoveredSnap.isOpen ? '開放端點' : '頂點'} (${len.fmt(hoveredSnap.x, 2, { bare: true })}, ${len.fmt(hoveredSnap.y, 2, { bare: true })})`
+                  ? t('coord.seced.debugSnapped', {
+                      mode: bridgeMode === 'arc' ? t('coord.seced.bridgeArcBtn') : t('coord.seced.bridgeLineBtn'),
+                      kind: hoveredSnap.isOpen ? t('coord.seced.snapKindOpen') : t('coord.seced.snapKindVertex'),
+                      x: len.fmt(hoveredSnap.x, 2, { bare: true }),
+                      y: len.fmt(hoveredSnap.y, 2, { bare: true }),
+                    })
                   : cursorWorld
-                    ? `模式：端點補線 | 自由落點 (${len.fmt(cursorWorld.x, 2, { bare: true })}, ${len.fmt(cursorWorld.y, 2, { bare: true })})`
-                    : '模式：端點補線 | 自由落點'
+                    ? t('coord.seced.debugFreeXY', {
+                        mode: bridgeMode === 'arc' ? t('coord.seced.bridgeArcBtn') : t('coord.seced.bridgeLineBtn'),
+                        x: len.fmt(cursorWorld.x, 2, { bare: true }),
+                        y: len.fmt(cursorWorld.y, 2, { bare: true }),
+                      })
+                    : t('coord.seced.debugFree', {
+                        mode: bridgeMode === 'arc' ? t('coord.seced.bridgeArcBtn') : t('coord.seced.bridgeLineBtn'),
+                      })
                 : cursorWorld
                   ? `X ${len.fmt(cursorWorld.x, 2, { bare: true })}   Y ${len.fmt(cursorWorld.y, 2, { bare: true })} ${len.word()}`
                   : 'X —   Y —'}
             </span>
-            <span className="sec-ed-navhint">滾輪縮放 · 右鍵／中鍵／空白鍵拖曳平移 · Ctrl+Z 復原</span>
+            <span className="sec-ed-navhint">
+              <kbd>{t('coord.seced.navScroll')}</kbd> {t('coord.seced.navZoom')} ·{' '}
+              <kbd>{t('coord.seced.navPanBtn')}</kbd> / <kbd>{t('coord.seced.navSpace')}</kbd>{' '}
+              {t('coord.seced.navPan')} · <kbd>Del</kbd> {t('coord.seced.navDel')} · <kbd>Ctrl+Z</kbd>{' '}
+              {t('coord.seced.navUndo')}
+            </span>
           </div>
         </footer>
       </div>

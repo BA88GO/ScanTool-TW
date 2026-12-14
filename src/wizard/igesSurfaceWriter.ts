@@ -3,6 +3,19 @@
 // 嚴格遵守 IGES 80 字元定寬行格式與單位 MM（Units Flag = 2, 2HMM），
 // 專供匯入 Shapr3D 後直接以「分割主體（Split Body）」削出精準貼合曲面。
 
+import { t } from '../i18n'
+
+export interface NurbsHeightClamp {
+  /** 局部投影原點（世界座標，單位 mm） */
+  origin: readonly [number, number, number]
+  /** 曲面平均單位法向量 N（世界座標） */
+  normal: readonly [number, number, number]
+  /** 允許之最小控制點高度（原始最小高度 - 2 mm） */
+  minH: number
+  /** 允許之最大控制點高度（原始最大高度 + 2 mm） */
+  maxH: number
+}
+
 export interface NurbsSurfaceInput {
   /** U 方向控制點數量（M = K1 + 1，須 >= 4） */
   nu: number
@@ -13,6 +26,8 @@ export interface NurbsSurfaceInput {
    * 排列順序為 U 索引變化最快：點 (i, j) 位於 (j * nu + i) * 3。
    */
   points: ArrayLike<number>
+  /** 選用：反算 B-Spline 控制點後的法向高度防過衝夾限，抑制陡坡與邊緣震盪波紋 */
+  heightClamp?: NurbsHeightClamp
 }
 
 export interface NurbsSurfaceIgesResult {
@@ -297,15 +312,42 @@ export function buildNurbsSurfaceIges(
 ): NurbsSurfaceIgesResult {
   const { nu, nv, points } = input
   if (nu < 4 || nv < 4) {
-    throw new Error(`NURBS 曲面採樣網格過小（${nu} × ${nv}），雙三次曲面至少需要 4 × 4 採樣點。`)
+    throw new Error(t('wiz.iges.errGridTooSmall', { nu, nv }))
   }
   const sampleTotal = nu * nv
   if (points.length < sampleTotal * 3) {
-    throw new Error('NURBS 曲面採樣點陣列長度不足。')
+    throw new Error(t('wiz.iges.errPointsTooShort'))
   }
 
   const { ctrlNu, ctrlNv, ctrlPoints } = interpolateBicubicSurfaceControlPoints(nu, nv, points)
   const totalPts = ctrlNu * ctrlNv
+
+  // 防過衝夾限：將反算後的 B-Spline 控制點沿法向高度夾限於 [minH, maxH]（原始高度範圍 ± 2 mm）
+  if (input.heightClamp) {
+    const [ox, oy, oz] = input.heightClamp.origin
+    const [nx, ny, nz] = input.heightClamp.normal
+    const { minH, maxH } = input.heightClamp
+    if (Number.isFinite(minH) && Number.isFinite(maxH) && maxH >= minH) {
+      for (let i = 0; i < totalPts; i++) {
+        const base = i * 3
+        const px = ctrlPoints[base]
+        const py = ctrlPoints[base + 1]
+        const pz = ctrlPoints[base + 2]
+        const h = (px - ox) * nx + (py - oy) * ny + (pz - oz) * nz
+        if (h < minH) {
+          const delta = minH - h
+          ctrlPoints[base] = px + nx * delta
+          ctrlPoints[base + 1] = py + ny * delta
+          ctrlPoints[base + 2] = pz + nz * delta
+        } else if (h > maxH) {
+          const delta = maxH - h
+          ctrlPoints[base] = px + nx * delta
+          ctrlPoints[base + 1] = py + ny * delta
+          ctrlPoints[base + 2] = pz + nz * delta
+        }
+      }
+    }
+  }
 
   const degreeU = 3
   const degreeV = 3

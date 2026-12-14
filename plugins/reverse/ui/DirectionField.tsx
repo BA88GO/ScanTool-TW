@@ -9,28 +9,30 @@
 import { useState } from 'react'
 import type { Vec3 } from '../../../src/core/types'
 import { dot, normalize } from '../../../src/core/vec'
+import { useT } from '../../../src/i18n'
 import { useStore } from '../../../src/state/store'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { MIN_SWEEP_RAD } from '../core/features'
 import { resolveAxis } from '../core/resolve'
 import { ExprInput } from './ExprInput'
 
-const WORLD: { key: string; label: string; dir: Vec3 }[] = [
-  { key: 'world:x', label: 'X axis', dir: [1, 0, 0] },
-  { key: 'world:y', label: 'Y axis', dir: [0, 1, 0] },
-  { key: 'world:z', label: 'Z axis', dir: [0, 0, 1] },
+const WORLD: { key: string; labelKey: string; dir: Vec3 }[] = [
+  { key: 'world:x', labelKey: 'rev.dir.xAxis', dir: [1, 0, 0] },
+  { key: 'world:y', labelKey: 'rev.dir.yAxis', dir: [0, 1, 0] },
+  { key: 'world:z', labelKey: 'rev.dir.zAxis', dir: [0, 0, 1] },
 ]
 
 const same = (a: Vec3, b: Vec3) => Math.abs(Math.abs(dot(a, b)) - 1) < 1e-9
 
 export function DirectionField({ direction, normal, onChange }: { direction: Vec3 | undefined; normal: Vec3 | null; onChange: (d: Vec3 | undefined) => void }) {
+  const { t } = useT()
   const elements = useStore((s) => s.elements)
   const [typing, setTyping] = useState(false)
   const axes = elements.flatMap((e) => {
     const axis = e.fit && (e.fit.kind === 'line' || e.fit.kind === 'cylinder' || e.fit.kind === 'cone') ? resolveAxis({ kind: 'element', id: e.id }, undefined, { sections: [], elements, modelCenter: [0, 0, 0] }) : null
     return axis ? [{ key: `element:${e.id}`, label: e.name, dir: axis.dir }] : []
   })
-  const offers = [...axes, ...WORLD]
+  const offers = [...axes, ...WORLD.map((w) => ({ key: w.key, label: t(w.labelKey), dir: w.dir }))]
   /** A direction turned to the side of the plane the normal points to, so
    *  To stays in front of the sketch. */
   const facing = (d: Vec3): Vec3 => (normal && dot(d, normal) < 0 ? [-d[0], -d[1], -d[2]] : d)
@@ -46,12 +48,11 @@ export function DirectionField({ direction, normal, onChange }: { direction: Vec
     <>
       <label className="field">
         <span>
-          Direction
-          <InfoDot title="The way the profile is swept">
+          {t('rev.dir.label')}
+          <InfoDot title={t('rev.dir.infoTitle')}>
             <p>
-              Along the sketch plane's normal, as an extrude starts — or askew of it: along a measured line or axis, a coordinate axis, or three numbers typed. The ends stay in planes parallel to the sketch's, the distances count along the direction and a taper leans the sides about it — a leaning boss on a level sketch, with no tilted sketch plane to make.
+              {t('rev.dir.infoBody')}
             </p>
-            <p>An axis is read once and kept as a direction, turned to the plane's front; one lying in the sketch plane sweeps nothing and is not offered.</p>
           </InfoDot>
         </span>
         <select
@@ -67,18 +68,18 @@ export function DirectionField({ direction, normal, onChange }: { direction: Vec
             }
           }}
         >
-          <option value="normal">The sketch plane's normal</option>
+          <option value="normal">{t('rev.dir.normal')}</option>
           {offers.map((o) => (
             <option key={o.key} value={o.key} disabled={!along(o.dir)}>
               {o.label}
             </option>
           ))}
-          <option value="typed">Typed…</option>
+          <option value="typed">{t('rev.dir.typed')}</option>
         </select>
       </label>
       {chosen === 'typed' && (
         <div className="field" data-test="extrude-direction-typed">
-          <span>{lean > 0 ? `${Math.round(lean * 10) / 10}° off the normal` : 'x, y, z'}</span>
+          <span>{lean > 0 ? t('rev.dir.offNormal', { deg: Math.round(lean * 10) / 10 }) : 'x, y, z'}</span>
           <span className="re-xyz">
             {[0, 1, 2].map((i) => (
               <ExprInput key={i} value={Math.round(shown[i] * 1e4) / 1e4} kind="number" unit="" places={4} testId={`extrude-direction-${'xyz'[i]}`} onCommit={(v) => typed(i, v)} />
@@ -88,7 +89,7 @@ export function DirectionField({ direction, normal, onChange }: { direction: Vec
       )}
       {chosen !== 'typed' && direction && (
         <p className="hint" data-test="extrude-direction-lean">
-          {Math.round(lean * 10) / 10}° off the sketch plane's normal.
+          {t('rev.dir.offSketchNormal', { deg: Math.round(lean * 10) / 10 })}
         </p>
       )}
     </>

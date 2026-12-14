@@ -8,19 +8,21 @@
 // it; a playback builds every step and has its own caption.
 
 import { useEffect, useState } from 'react'
+import { useT } from '../../../src/i18n'
 import { useReverse } from '../state/reStore'
 
 const SHOW_AFTER_MS = 300
 
 export function BuildChip() {
-  const label = useReverse((s) =>
+  const { t } = useT()
+  const labelKey = useReverse((s) =>
     s.kernelStatus === 'loading' && s.features.length + s.rolledBack.length > 0
-      ? 'Loading the CAD kernel…'
+      ? 'rev.build.loadingKernel'
       : s.building && s.playback === null
-        ? 'Building the part…'
+        ? 'rev.build.buildingPart'
         : null,
   )
-  const active = label !== null
+  const active = labelKey !== null
   const [late, setLate] = useState(false)
   useEffect(() => {
     setLate(false)
@@ -28,11 +30,11 @@ export function BuildChip() {
     const timer = window.setTimeout(() => setLate(true), SHOW_AFTER_MS)
     return () => window.clearTimeout(timer)
   }, [active])
-  if (!label || !late) return null
+  if (!labelKey || !late) return null
   return (
     <div className="hintchip buildchip" data-test="build-chip">
       <span className="spinner" />
-      {label}
+      {t(labelKey)}
     </div>
   )
 }

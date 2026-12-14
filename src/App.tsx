@@ -36,7 +36,8 @@ import { elementKindInfo } from './core/elements/kinds'
 import { creationMethod, takesSurface } from './core/elements/construct'
 import { extensionOf, fitWindow, isExtendable, sideValue } from './core/elements/extend'
 import { roleOf } from './core/elements/refs'
-import { evaluateDimensions } from './core/dimensions'
+import { dimensionTypeInfo, evaluateDimensions } from './core/dimensions'
+import { hasDiameter } from './core/elements/assumed'
 import { attachSurfaceScene, forgetSurface, surfaceSource } from './app/surfaces'
 import type { ElementKind, PointFit, SigmaPreset, Vec3 } from './core/types'
 import {
@@ -53,11 +54,15 @@ import { schemeById } from './viewer/navSchemes'
 import { sceneTheme } from './viewer/viewThemes'
 import { Viewer } from './ui/Viewer'
 import { Panel } from './ui/Panel'
+import { QuickMeasureSync } from './ui/QuickMeasureSync'
+import { quickMeasureHint, useQuickMeasure } from './state/quickMeasureStore'
 import { NoviceWizard } from './ui/NoviceWizard'
 import { HoleRepairSync } from './wizard/HoleRepairSync'
+import { splitKbdTokens, t as tStatic, useT } from './i18n'
 import { PatchBrushSync } from './wizard/PatchBrushSync'
 import { FlattenBottomOverlay } from './wizard/FlattenBottomOverlay'
 import { RotateGizmoOverlay } from './wizard/RotateGizmoOverlay'
+import { SplitCompareOverlay } from './wizard/SplitCompareOverlay'
 import { TopBar } from './ui/TopBar'
 import { RecoveryBar } from './ui/RecoveryBar'
 import { AgentDataWarning } from './ui/AgentDataWarning'
@@ -80,6 +85,7 @@ import { StartPane, type StartSlot } from './ui/StartPane'
 import { CompareView } from './ui/CompareView'
 import { formatSigned } from './ui/format'
 import { HoverReadout, type HoverReading } from './ui/HoverReadout'
+import { QuickDimCapsule } from './ui/QuickDimCapsule'
 import { SplitPicker } from './ui/SplitPicker'
 import { MARK_COLOR, mapHeld, useDeviation } from './state/deviationStore'
 import { usePrefs } from './state/prefsStore'
@@ -94,7 +100,7 @@ import type { FieldScale } from './core/field/colormap'
 import { deviationScale } from './core/deviation/deviation'
 import { thicknessScale } from './core/thickness/thickness'
 import { rigidToColumnMajor } from './core/deviation/rigid'
-import { exportElementsStep, exportScanMesh, exportScanPointCloud, runExport, saveBuilt, textBytes, type BuiltFile } from './app/exports'
+import { exportElementsStep, exportScanMesh, exportScanPointCloud, exportStem, runExport, saveBuilt, saveFile, textBytes, type BuiltFile } from './app/exports'
 import type { MeshFormat } from './core/exportMesh'
 import { PICK_MARK_TOOL_STATUS } from './app/deviationWorkspace'
 import { SceneSync } from './app/SceneSync'
@@ -106,6 +112,7 @@ import { takePairingLink } from './commands/agentLink'
 import { creaseNote } from './app/scanImport'
 import { useFlatSceneSync, type SheetView } from './app/useFlatSceneSync'
 import { buildFlatCsvFile, drawnSummary, flatExportStem, flatReportInput } from './app/flatReport'
+import { formatFlatReportZhTw, formatSummaryZhTw } from './app/summaryZhTw'
 import { sheetAlignment, sheetElements, sheetFrame, sheetLoupeActive, sheetNotes, sheetPoseOf, sheetScale } from './app/flatSheet'
 import { HintsProvider, useHintChip } from './app/useHints'
 import { useGlobalShortcuts } from './app/useGlobalShortcuts'
@@ -127,6 +134,74 @@ const CREASE_SETTLE_MS = 250
 /** The hint ladder is asked once, here, and handed down to every control that
  *  can ring (usePulse) and to the chip over the model (useHintChip). It sits
  *  above the whole app so a portal or a plugin's panel is under it too. */
+/** 精密量測畫面上方高對比膠囊提示條：相容 zh-tw.js 動態翻譯並將按鍵關鍵字轉為鍵帽標籤 */
+function HintChip({
+  text,
+  testId,
+  action,
+}: {
+  text: string
+  testId?: string
+  action?: { label: string; onClick: () => void; testId?: string }
+}) {
+  const spanRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = spanRef.current
+    if (!el) return
+    const decorate = () => {
+      if (el.querySelector('kbd')) return
+      const raw = el.textContent ?? ''
+      const tokens = splitKbdTokens(raw)
+      if (tokens.length === 0) return
+      const frag = document.createDocumentFragment()
+      for (const tok of tokens) {
+        if (tok.isKbd) {
+          const kbd = document.createElement('kbd')
+          kbd.className = 'wizard-kbd'
+          kbd.textContent = tok.text
+          frag.appendChild(kbd)
+        } else {
+          frag.appendChild(document.createTextNode(tok.text))
+        }
+      }
+      el.textContent = ''
+      el.appendChild(frag)
+    }
+    el.textContent = text
+    const mo = new MutationObserver(() => {
+      mo.disconnect()
+      decorate()
+    })
+    mo.observe(el, { characterData: true, childList: true, subtree: true })
+    const timer = window.setTimeout(() => {
+      mo.disconnect()
+      decorate()
+    }, 40)
+    return () => {
+      mo.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [text])
+  return (
+    <div className="hintchip" data-test={testId} role="status">
+      <span className="wizard-top-banner-dot" aria-hidden="true" />
+      <span className="hintchip-text" ref={spanRef}>
+        {text}
+      </span>
+      {action && (
+        <button
+          type="button"
+          className="hintchip-action"
+          data-test={action.testId}
+          onClick={action.onClick}
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <HintsProvider>
@@ -136,6 +211,7 @@ export default function App() {
 }
 
 function Workbench() {
+  const { t } = useT()
   const clientRef = useRef<MeshWorkerClient | null>(null)
   if (!clientRef.current) clientRef.current = new MeshWorkerClient()
   const sceneRef = useRef<SceneManager | null>(null)
@@ -471,8 +547,9 @@ function Workbench() {
 
   // The report and the CSV are written in the units shown.
   const handleFlatCopyReport = () => {
-    void navigator.clipboard.writeText(buildFlatReport(flatReportInput(usePrefs.getState().units)))
-    useStore.getState().setStatus('2D measurement report copied to the clipboard.')
+    const raw = buildFlatReport(flatReportInput(usePrefs.getState().units))
+    void navigator.clipboard.writeText(formatFlatReportZhTw(raw))
+    useStore.getState().setStatus(tStatic('coord.app.flatCopied'))
   }
 
   const handleFlatExportCsv = () => saveBuilt(buildFlatCsvFile(usePrefs.getState().units))
@@ -768,12 +845,37 @@ function Workbench() {
   wizardPickBaseRef.current = wizardPickBase
   const noviceMode = usePrefs((s) => s.noviceMode)
 
-  // 前處理精靈與進階後處理互相切換後，於下一個渲染幀主動觸發 resize，
-  // 確保底層 WebGL 畫布與滑鼠點擊 Raycast 座標立即重新對齊新排版尺寸。
+  // 前處理精靈與進階後處理（精密量測）互相切換：
+  // 1. 離開精靈進入精密量測時，暫存目前顯示中的剖面 ID 並統一隱藏，避免大量剖面線與 3D 標籤遮擋量測畫面
+  //    （不刪除任何剖面資料，且不鎖死手動開啟顯示或新建剖面）。
+  // 2. 切回前處理精靈時，自動恢復離開前的剖面顯示狀態。
+  // 3. 於下一個渲染幀主動觸發 resize，確保 WebGL 畫布與滑鼠點擊 Raycast 座標立即重新對齊新排版尺寸。
   const prevNoviceModeRef = useRef(noviceMode)
+  const savedWizardSectionVisRef = useRef<Set<number> | null>(null)
   useEffect(() => {
     if (prevNoviceModeRef.current === noviceMode) return
+    const wasNovice = prevNoviceModeRef.current
     prevNoviceModeRef.current = noviceMode
+
+    const st = useStore.getState()
+    if (wasNovice && !noviceMode) {
+      const visibleIds = new Set(st.sections.filter((sec) => sec.visible).map((sec) => sec.id))
+      savedWizardSectionVisRef.current = visibleIds
+      if (visibleIds.size > 0) {
+        st.setAllSectionsVisible(false)
+      }
+    } else if (!wasNovice && noviceMode) {
+      const saved = savedWizardSectionVisRef.current
+      savedWizardSectionVisRef.current = null
+      if (saved && saved.size > 0) {
+        for (const sec of st.sections) {
+          if (saved.has(sec.id) && !sec.visible) {
+            st.toggleSectionVisible(sec.id)
+          }
+        }
+      }
+    }
+
     const rafId = requestAnimationFrame(() => {
       window.dispatchEvent(new Event('resize'))
     })
@@ -791,7 +893,7 @@ function Workbench() {
     if (s.sectionDraft) s.cancelSection()
     useShell.getState().setWorkspace('elements')
     setWizardPickBase(true)
-    useStore.getState().setStatus('點選底面重新對齊 — 請在 3D 畫面中點擊零件底面，將自動擬合種子平面並擺正。')
+    useStore.getState().setStatus(tStatic('coord.app.pickBasePrompt'))
   }
 
   const handleCancelPickBaseFace = () => {
@@ -803,23 +905,23 @@ function Workbench() {
     setWizardPickBase(false)
     const client = clientRef.current
     if (!client) {
-      useStore.getState().setError('網格運算核心尚未就緒。')
+      useStore.getState().setError(tStatic('coord.app.workerNotReady'))
       return
     }
     setWizardRealigning(true)
     const store = useStore.getState()
     store.setError(null)
-    store.setStatus('正在擬合點選底面並重新對齊…')
+    store.setStatus(tStatic('coord.app.fittingBase'))
     try {
       const fit = await client.fit('plane', [...hit.vertices], store.settings)
       if (fit.kind !== 'plane') {
-        throw new Error('點選位置無法擬合為平面，請改點較平坦的底面。')
+        throw new Error(tStatic('coord.app.fitBaseFailed'))
       }
       await runCommand('align.datum', {
         primary: { plane: { origin: fit.center, normal: fit.normal } },
         primaryAxis: 'z-',
       })
-      useStore.getState().setStatus('已依據點選底面完成種子平面重新對齊。')
+      useStore.getState().setStatus(tStatic('coord.app.fitBaseDone'))
     } catch (e) {
       useStore.getState().setError(e instanceof Error ? e.message : String(e))
       useStore.getState().setStatus('')
@@ -840,7 +942,7 @@ function Workbench() {
     s.startSection()
     s.setSectionDraftKind('cut')
     s.setSectionDraftRef('z')
-    s.setStatus('水平剖面已開啟 — 可拖曳 3D 箭頭、點擊模型表面或於精靈面板輸入 Z 高度，完成後點擊「鎖定高度」。')
+    s.setStatus(tStatic('coord.app.horizSectionOpened'))
   }
 
   const handlePick = (hit: PickHit) => {
@@ -885,6 +987,10 @@ function Workbench() {
       return
     }
     if (!store.draft) {
+      if (!store.dimDraft && store.quickSelectIds.length > 0) {
+        store.clearQuickSelect()
+        return
+      }
       store.setStatus(
         store.dimDraft
           ? 'Nothing selectable there — click a fitted element (coloured surface or shape).'
@@ -951,12 +1057,12 @@ function Workbench() {
   /** A viewport click that landed on an existing element: hand it to whichever
    *  editor is collecting references — the dimension draft, or a construction
    *  draft's slots. Clicking an element that is already used takes it out. */
-  const handleElementPick = (id: number, clientX = 0, clientY = 0) => {
+  const handleElementPick = (id: number, clientX = 0, clientY = 0, additive = false) => {
     if (commandRunning()) return
     const store = useStore.getState()
     // A section's cut, clicked while a dimension takes it as a plane.
     if (store.dimDraft && !store.draft && store.sections.some((sec) => sec.id === id)) {
-      store.selectDimensionElement(id)
+      store.smartSelectDimensionElement(id)
       return
     }
     // A section's cut, clicked while a construction has a plane slot open,
@@ -1030,7 +1136,13 @@ function Workbench() {
       store.selectAlignmentElement(id)
       return
     }
-    if (store.dimDraft) store.selectDimensionElement(id)
+    if (store.dimDraft) {
+      store.smartSelectDimensionElement(id)
+      return
+    }
+    if (useShell.getState().workspace === 'elements' && !store.scaleDraft) {
+      store.toggleQuickSelect(id, additive)
+    }
   }
 
   /** Re-open an element in the box it was created in. Everything it was made
@@ -1518,7 +1630,7 @@ function Workbench() {
       store.sections,
       units,
     )
-    void navigator.clipboard?.writeText(text)
+    void navigator.clipboard?.writeText(formatSummaryZhTw(text))
   }
 
   const handleDelete = (id: number) => {
@@ -1554,6 +1666,21 @@ function Workbench() {
   const editingDraft = draft?.editId !== undefined
   const paintHint = paintHintOf({ draft, painting, markGesture, markStraight, markCount, editingDraft })
   const stageHint = stageHintOf({ draft, draftMode, openSlotHint, painting, paintHint, editingDraft })
+  const smartDiameterAction = (() => {
+    if (noviceMode || workspace !== 'elements' || draft || !dimDraft) return undefined
+    if (dimDraft.editId !== undefined || dimensionTypeInfo(dimDraft.type).family !== 'dimension') {
+      return undefined
+    }
+    const filled = dimDraft.refs.filter((r): r is number => r !== null)
+    if (filled.length !== 1) return undefined
+    const el = elements.find((e) => e.id === filled[0])
+    if (!el?.fit || !hasDiameter(el.fit)) return undefined
+    return {
+      label: t('coord.app.quickDiam'),
+      testId: 'smart-dim-diameter',
+      onClick: () => useStore.getState().quickCommitDiameter(el.id),
+    }
+  })()
   const markHint = markHintOf({ marking, markGesture, markStraight, markCount, source: useDeviation.getState().source })
 
   // The guided hints: which control is ringing is the control's own business
@@ -1722,6 +1849,26 @@ function Workbench() {
       .then(openFile)
       .catch((e: unknown) => useStore.setState({ errorText: e instanceof Error ? e.message : String(e) }))
 
+  const quickMode = useQuickMeasure((s) => s.mode)
+  const quickDraftCount = useQuickMeasure((s) => s.draftPoints.length)
+  const quickDraftPlaneCount = useQuickMeasure((s) => s.draftPlanes.length)
+  const quickHint =
+    !noviceMode && workspace === 'elements' && fileName
+      ? quickMeasureHint(quickMode, quickDraftCount, quickDraftPlaneCount)
+      : null
+
+  const handleExportSnapshot = () =>
+    void runExport(async () => {
+      const scene = sceneRef.current
+      if (!scene) return
+      const blob = await scene.captureSnapshotWithLabels()
+      const rawName = useStore.getState().fileName
+      const stem = rawName ? rawName.replace(/\.[^.]+$/, '') : exportStem('model')
+      const outName = `${stem}_measure_snapshot.png`
+      saveFile(outName, blob)
+      useStore.getState().setStatus(tStatic('coord.app.snapshotSaved', { name: outName }))
+    })
+
   return (
     <div className="app">
       <TopBar
@@ -1744,7 +1891,19 @@ function Workbench() {
             onApplyManual={handleApplyManual}
             onOpenScan={(f) => void openFile(f)}
             // units-ok: in-memory Binary STL generated by hole repair is always in millimetres
-            onReplaceScan={(f) => openScan(f, 'mm')}
+            onReplaceScan={async (f) => {
+              const scene = sceneRef.current
+              const camSnap = scene?.snapshotCameraState() ?? null
+              scene?.setSuppressNextAutoFit(true)
+              scene?.setPreserveOriginalSnapshotNextCommit(true)
+              try {
+                await openScan(f, 'mm')
+              } finally {
+                scene?.setSuppressNextAutoFit(false)
+                scene?.setPreserveOriginalSnapshotNextCommit(false)
+                if (camSnap) scene?.restoreCameraState(camSnap)
+              }
+            }}
             onStartPickBaseFace={handleStartPickBaseFace}
             onCancelPickBaseFace={handleCancelPickBaseFace}
             onStartHorizontalSection={handleWizardHorizontalSection}
@@ -1817,6 +1976,7 @@ function Workbench() {
             onCancelSection={handleCancelSection}
             onConfirmSection={handleConfirmSection}
             onCopy={handleCopy}
+            onExportSnapshot={handleExportSnapshot}
             onAutoAlign={() => void session.alignment.proposeAutoAlign()}
             onAlignSymmetry={() => void session.alignment.proposeSymmetry()}
             onStartAlignment={handleStartAlignment}
@@ -1857,6 +2017,7 @@ function Workbench() {
               onPick={handlePick}
               onHover={handleHover}
               onElementPick={handleElementPick}
+              onEmptyClick={() => useStore.getState().clearQuickSelect()}
               onWorldPlanePick={handleWorldPlanePick}
               onPaintChange={handlePaintChange}
               onExtendDrag={handleExtendDrag}
@@ -1883,6 +2044,9 @@ function Workbench() {
             {noviceMode && !picking && <PatchBrushSync sceneRef={sceneRef} />}
             {noviceMode && !picking && <FlattenBottomOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
             {noviceMode && !picking && <RotateGizmoOverlay sceneRef={sceneRef} onApplyManual={handleApplyManual} />}
+            {noviceMode && !picking && <SplitCompareOverlay sceneRef={sceneRef} />}
+            <QuickDimCapsule />
+            <QuickMeasureSync sceneRef={sceneRef} />
             {!splitOpen && pluginSplit}
             {splitOpen && (
               <div className="splitcap">
@@ -2072,16 +2236,15 @@ function Workbench() {
                 : 'UNCALIBRATED — the file declares no scale, so sizes are pixels. Calibrate against a known length in the panel.'}
             </div>
           )}
-          {!noviceMode && stageHint && workspace === 'elements' && <div className="hintchip">{stageHint}</div>}
-          {!noviceMode && !stageHint && workspace === 'elements' && fileName && hintText && (
-            <div className="hintchip" data-test="hint-chip">
-              {hintText}
-            </div>
+          {quickHint && <HintChip text={quickHint} testId="quick-measure-chip" />}
+          {!noviceMode && !quickHint && stageHint && workspace === 'elements' && (
+            <HintChip text={stageHint} action={smartDiameterAction} />
+          )}
+          {!noviceMode && !quickHint && !stageHint && workspace === 'elements' && fileName && hintText && (
+            <HintChip text={hintText} testId="hint-chip" />
           )}
           {!noviceMode && markHint && !picking && (
-            <div className="hintchip" data-test="mark-chip">
-              {markHint}
-            </div>
+            <HintChip text={markHint} testId="mark-chip" />
           )}
           {/* What another workspace's plugin has to say about this one — see
               PluginRuntime.elsewhere. */}

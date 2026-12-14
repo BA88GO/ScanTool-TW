@@ -25,6 +25,15 @@ import { NameField, providersFor, RefSelect } from './RefSelect'
 import { DimensionRow, VerdictNote, WarningNote } from './DimensionRow'
 import { LimitFields } from './LimitFields'
 import { ShowAllButton } from './ShowAllButton'
+import { zhSlotLabel } from './zhLabels'
+import { formatDimensionNoteZh, localizeMeasureName } from './measureZhTw'
+import { useT } from '../i18n'
+
+function dimFormSlotLabel(label: string, t: (key: string) => string): string {
+  if (/^From$/i.test(label)) return t('ui.dim.slotFrom')
+  if (/^To$/i.test(label)) return t('ui.dim.slotTo')
+  return zhSlotLabel(label)
+}
 
 /** The head of a dimension's draft box: what the box is making or
  *  editing, and while it edits one, the name to change. */
@@ -41,6 +50,7 @@ export function DimDraftHead({
   nameTestId: string
   onName: (name: string) => void
 }) {
+  useT()
   return (
     <>
       <div className="sec-head">
@@ -60,6 +70,7 @@ export function DimensionSection({
   /** Fill dimension slot n by picking a new point on the scan. */
   onPickPoint: (slot: number) => void
 }) {
+  const { t } = useT()
   const fileName = useStore((s) => s.fileName)
   const elements = useStore((s) => s.elements)
   const sections = useStore((s) => s.sections)
@@ -68,6 +79,8 @@ export function DimensionSection({
   const refs = useMemo(() => dimensionRefsOf(elements, sections), [elements, sections])
   const dimensions = useStore((s) => s.dimensions)
   const dimDraft = useStore((s) => s.dimDraft)
+  const dimLimitOpen = useStore((s) => s.dimLimitOpen)
+  const setDimLimitOpen = useStore((s) => s.setDimLimitOpen)
   // An element box open — even an empty one, the kind merely in hand —
   // stands the key and the rows' edits down: one box at a time, put down
   // with Cancel or Esc before a dimension is opened.
@@ -79,6 +92,7 @@ export function DimensionSection({
   const setDimensionRef = useStore((s) => s.setDimensionRef)
   const setDimensionAnchor = useStore((s) => s.setDimensionAnchor)
   const setDimensionLimit = useStore((s) => s.setDimensionLimit)
+  const setDimensionItemLimit = useStore((s) => s.setDimensionItemLimit)
   const cancelDimension = useStore((s) => s.cancelDimension)
   const commitDimension = useStore((s) => s.commitDimension)
   const removeDimension = useStore((s) => s.removeDimension)
@@ -213,7 +227,7 @@ export function DimensionSection({
             {dimInfo.slots.map((slot, i) => (
               <RefSelect
                 key={i}
-                label={slot.label}
+                label={dimFormSlotLabel(slot.label, t)}
                 options={providersFor(slot.roles, refs, undefined, slot.kinds)}
                 value={dimDraft.refs[i]}
                 testId={`dim-ref-${i}`}
@@ -242,22 +256,31 @@ export function DimensionSection({
               family="dimension"
               unit={dimInfo.unit}
               limit={dimDraft.limit}
+              open={dimLimitOpen}
+              onToggleOpen={setDimLimitOpen}
               onChange={setDimensionLimit}
             />
 
             {dimPreview && (
               <div className="dro">
                 <div className="dro-label">
-                  <span>{dimPreview.label}</span>
+                  <span>{localizeMeasureName(dimPreview.label)}</span>
                 </div>
                 <ValueWindow
                   value={dimPreview}
                   testId="dim-preview"
                   over={previewVerdict ? !previewVerdict.pass : false}
                 />
-                {previewVerdict && <VerdictNote verdict={previewVerdict} />}
+                {previewVerdict && (
+                  <VerdictNote
+                    verdict={previewVerdict}
+                    limit={dimDraft.limit}
+                    dimUnit={dimInfo.unit}
+                    displayUnits={units}
+                  />
+                )}
                 {dimPreview.detail && !dimPreview.invalid && (
-                  <div className="dro-note">{dimPreview.detail}</div>
+                  <div className="dro-note">{formatDimensionNoteZh(dimPreview.detail)}</div>
                 )}
                 {(dimPreview.warning ?? dimPreview.invalid) && (
                   <WarningNote text={(dimPreview.warning ?? dimPreview.invalid)!} />
@@ -301,6 +324,11 @@ export function DimensionSection({
           title={title}
           value={value}
           verdict={verdict}
+          limit={dim.limit}
+          dimUnit={dimensionTypeInfo(dim.type).unit}
+          displayUnits={units}
+          rawValue={value.raw}
+          onQuickLimit={(limit) => setDimensionItemLimit(dim.id, limit)}
           editorOpen={editorOpen || draftOpen}
           onEdit={() => editDimension(dim.id)}
           onToggleVisible={() => toggleDimensionVisible(dim.id)}

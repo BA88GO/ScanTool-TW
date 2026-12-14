@@ -19,6 +19,7 @@ import { sectionElementsOf, useFlat } from '../state/flatStore'
 import { useSupportAsk } from '../state/supportAskStore'
 import { useTaskActivity } from '../state/taskActivity'
 import type { SceneManager } from '../viewer/SceneManager'
+import { t } from '../i18n'
 
 /** Hand a built file to the browser. The link goes into the document for the
  *  length of the click — WebKit ignores `download` on an anchor that was never
@@ -140,20 +141,23 @@ export async function buildElementsStep(): Promise<BuiltFile | null> {
     groups,
   )
   const what: string[] = []
-  if (els.length) what.push(`${els.length} element${els.length === 1 ? '' : 's'}`)
+  if (els.length) what.push(t(els.length === 1 ? 'ui.export.stepElementsOne' : 'ui.export.stepElements', { count: els.length }))
   if (onSections) {
     const measured = groups.filter((g) => g.elements.length > 0)
-    const where = measured.length === 1 ? measured[0].name : `${measured.length} sections`
-    what.push(`${onSections} on ${where}`)
+    const where = measured.length === 1 ? measured[0].name : t('ui.export.stepSectionsCount', { count: measured.length })
+    what.push(t('ui.export.stepOnSections', { count: onSections, where }))
   }
-  if (blocks && store.stepStyle === 'solids') what.push(`${blocks} extruded shadow${blocks === 1 ? '' : 's'}`)
+  if (blocks && store.stepStyle === 'solids') what.push(t(blocks === 1 ? 'ui.export.stepShadowsOne' : 'ui.export.stepShadows', { count: blocks }))
   return {
     name,
     mimeType: 'model/step',
     bytes: textBytes(text),
-    status: `${what.join(' and ')} exported to ${name} as ${
-      store.stepStyle === 'solids' ? 'solids and faces' : 'construction surfaces'
-    }${assumed ? ` — ${assumed} at ${assumed === 1 ? 'its' : 'their'} assumed Ø` : ''}.`,
+    status: t('ui.export.stepStatus', {
+      what: what.join(t('ui.export.stepJoin')),
+      name,
+      style: t(store.stepStyle === 'solids' ? 'ui.export.stepStyleSolids' : 'ui.export.stepStyleSurfaces'),
+      assumed: assumed ? t(assumed === 1 ? 'ui.export.stepAssumedOne' : 'ui.export.stepAssumed', { count: assumed }) : '',
+    }),
   }
 }
 
@@ -195,9 +199,11 @@ export function buildScanMesh(scene: SceneManager | null, format: MeshFormat): B
     name,
     mimeType: file.mimeType,
     bytes: file.bytes,
-    status: `Scan exported to ${name} — ${file.triangles.toLocaleString('en-US')} triangles${
-      moved ? ', in its aligned position' : ''
-    }.`,
+    status: t('ui.export.meshStatus', {
+      name,
+      triangles: file.triangles.toLocaleString('en-US'),
+      aligned: moved ? t('ui.export.meshAligned') : '',
+    }),
   }
 }
 
@@ -246,9 +252,12 @@ export async function buildScanPointCloud(scene: SceneManager | null, format: Cl
     name,
     mimeType: format === 'ply' ? 'application/octet-stream' : 'text/plain',
     bytes,
-    status: `Point cloud exported to ${name} — ${points.toLocaleString('en-US')} points${
-      normals ? ' with normals' : ''
-    }${moved ? ', in its aligned position' : ''}.`,
+    status: t('ui.export.cloudStatus', {
+      name,
+      points: points.toLocaleString('en-US'),
+      normals: normals ? t('ui.export.cloudNormals') : '',
+      aligned: moved ? t('ui.export.meshAligned') : '',
+    }),
   }
 }
 

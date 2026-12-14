@@ -9,6 +9,7 @@ import * as THREE from 'three'
 import { INTERSECTED, NOT_INTERSECTED } from 'three-mesh-bvh'
 import { manualRigid } from '../core/alignment'
 import { rigidCompose, type Rigid } from '../core/deviation/rigid'
+import { t } from '../i18n'
 import { usePrefs } from '../state/prefsStore'
 import { useShell } from '../state/shellStore'
 import { useStore } from '../state/store'
@@ -429,7 +430,6 @@ export function FlattenBottomOverlay({ sceneRef, onApplyManual }: FlattenBottomO
   const triangleCount = useStore((s) => s.triangleCount)
 
   const active = useWizardFlattenBottom((s) => s.active)
-  const committing = useWizardFlattenBottom((s) => s.committing)
 
   const hasScan = Boolean(fileName) && triangleCount > 0
   const modeVisible = active && noviceMode && workspace === 'elements' && hasScan
@@ -440,12 +440,10 @@ export function FlattenBottomOverlay({ sceneRef, onApplyManual }: FlattenBottomO
     st.setCommitting(true)
     try {
       await onApplyManualRef.current(m)
-      useWizardFlattenBottom
-        .getState()
-        .setFeedback('ok', '已將所選平面放平為底面並貼齊 Z = 0 地板（支援 Ctrl+Z 復原）。')
+      useWizardFlattenBottom.getState().setFeedback('ok', t('wiz.flatten.ok'))
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      useWizardFlattenBottom.getState().setFeedback('err', `點面放平失敗：${msg}`)
+      useWizardFlattenBottom.getState().setFeedback('err', t('wiz.flatten.err', { msg }))
     } finally {
       useWizardFlattenBottom.getState().exit()
     }
@@ -492,26 +490,6 @@ export function FlattenBottomOverlay({ sceneRef, onApplyManual }: FlattenBottomO
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [modeVisible])
 
-  if (!modeVisible) return null
-
-  return (
-    <div className="flatten-bottom-overlay" data-test="flatten-bottom-overlay">
-      <div className="flatten-bottom-banner" data-test="flatten-bottom-banner">
-        <span className="flatten-bottom-dot" aria-hidden="true" />
-        <span className="flatten-bottom-text">
-          {committing ? '正在放平底面並貼齊 Z = 0…' : '請在模型上點擊要當作底部的平面（按 Esc 取消）'}
-        </span>
-        {!committing && (
-          <button
-            type="button"
-            className="flatten-bottom-cancel"
-            data-test="flatten-bottom-cancel"
-            onClick={() => useWizardFlattenBottom.getState().exit()}
-          >
-            取消
-          </button>
-        )}
-      </div>
-    </div>
-  )
+  // 畫布上方提示條已統一收編至 WizardStepBar 的防遮擋 flex-col 垂直堆疊容器
+  return null
 }

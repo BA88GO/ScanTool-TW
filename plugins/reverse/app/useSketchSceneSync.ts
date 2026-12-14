@@ -28,6 +28,7 @@ import { dimensionFieldText, dimensionText } from '../viewer/sketchDimText'
 import type { SketchChains } from './useReverseWorkspace'
 import { pieceNear, pulledDimension } from '../state/reSketchDraft'
 import { trimPlan } from '../core/trim'
+import { offsetPreviewFits, useSketchOffset } from '../ui/sketchOffsetState'
 
 /** How the pieces are coloured — fitted to the slice, drawn free, brought
  *  in, for construction only, selected — on the instrument as it is lit. */
@@ -511,6 +512,11 @@ export function useSketchSceneSync({
     }
     // The Pattern box open: the copies it would make, drawn where they land.
     if (draft.pattern && draft.selection.length > 0) fits.push(...patternPreview(draft.sketch, draft.selection, draft.pattern))
+    // Offset mode open: live preview of the offset lines, circles, and arcs.
+    const offsetState = useSketchOffset.getState()
+    if (offsetState.active && draft.selection.length > 0 && Number.isFinite(offsetState.distMm) && Math.abs(offsetState.distMm) >= 1e-6) {
+      fits.push(...offsetPreviewFits(draft.sketch, draft.selection, offsetState.distMm))
+    }
     view.setCursor(draft.tool === 'select' ? (pick ? 'pointer' : '') : draft.tool === 'dimension' || draft.tool === 'relation' || draft.tool === 'fillet' || draft.tool === 'chamfer' || draft.tool === 'trim' ? 'pointer' : 'crosshair')
     // Over a piece the navigator lets go of the press, so it is a drag of
     // the piece and not a pan of the sheet.
@@ -581,7 +587,7 @@ export function useSketchSceneSync({
       if (!fit) continue
       const on = picks.some((p) => p.kind === 'datum' && p.plane === t.plane)
       const over = litDatums.has(t.plane)
-      items.push({ fit, color: over ? palette.hover : on ? palette.selected : palette.datum, name: datumName(t.plane), value: '', label: true, width: over ? SKETCH_LINE.hover : on ? SKETCH_LINE.selected : SKETCH_LINE.datum })
+      items.push({ fit, color: over ? palette.hover : on ? palette.selected : palette.datum, name: datumName(t.plane), value: '', label: false, width: over ? SKETCH_LINE.hover : on ? SKETCH_LINE.selected : SKETCH_LINE.datum })
     }
     view.setFlatElements(items)
     // A dot on every end of a line or an arc: where one piece stops and the
@@ -710,7 +716,9 @@ export function useSketchSceneSync({
   const showRelations = useRePrefs((s) => s.sketchRelations)
   const dark = usePrefs((s) => s.dark)
   const units = usePrefs((s) => s.units)
-  useEffect(pushSketch, [draft, showRelations, dark, units])
+  const offsetActive = useSketchOffset((s) => s.active)
+  const offsetDistMm = useSketchOffset((s) => s.distMm)
+  useEffect(pushSketch, [draft, showRelations, dark, units, offsetActive, offsetDistMm])
   useEffect(() => {
     scene()?.setEdgeColor(colors().slice, colors().sliceOpacity)
     // Runs on the listed dependencies only, not on everything it reads.

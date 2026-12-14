@@ -12,6 +12,7 @@ import { isDeviationTarget } from '../core/deviation/elementField'
 import { isExtendable } from '../core/elements/extend'
 import { drawnFit } from '../core/elements/assumed'
 import { dimensionTypeInfo, evaluateDimensions, pinNotes, type EvaluatedDimension } from '../core/dimensions'
+import { formatCompactTolerance } from '../ui/measureZhTw'
 import { liftFlatFit } from '../core/section/lift'
 import { surfaceSource, useSurfaces } from './surfaces'
 import {
@@ -309,6 +310,10 @@ export function useSceneSync({
   // is done by clicking one of them on the part. The one in use is outlined and
   // the rest are faded bodies on offer.
   const elementsWorkspace = useShell((s) => s.workspace === 'elements')
+  const noviceMode = usePrefs((s) => s.noviceMode)
+  // 切換回「前處理精靈」時自動隱藏精密量測的幾何元素、尺寸標註與 3D 浮動標籤（不刪除資料，切回即恢復），
+  // 同時保留步驟 3 的 2D 剖面切片顯示。
+  const wizardHidesMeasure = noviceMode && elementsWorkspace
   // A plugin's workspace may show the measured elements and sections too, as
   // the datums it works against — without the readings, which are the
   // measure workspace's.
@@ -340,16 +345,19 @@ export function useSceneSync({
   const peekElement = peek?.kind === 'element' && elements.some((e) => e.id === peek.id && !e.visible) ? peek.id : null
   const peekSection = peek?.kind === 'section' && sections.some((sec) => sec.id === peek.id && !sec.visible) ? peek.id : null
   const shown = (e: { id: number; visible: boolean }) => e.visible || e.id === peekElement
+  const quickSelectIds = useStore((s) => s.quickSelectIds)
   // Elements referenced by the dimension, construction, alignment or section
   // being built read as selected in the viewport, however they were chosen.
+  const anyDraftOpen = Boolean(dimDraft || draft || alignDraft || sectionDraft)
   const highlightIds = [
     ...(dimDraft?.refs ?? []),
     ...(draft?.refs ?? []),
     ...(alignDraft ? [alignDraft.primary, alignDraft.secondary, alignDraft.origin] : []),
     sectionDraft?.ref ?? null,
+    ...(!anyDraftOpen ? quickSelectIds : []),
   ].filter((r): r is number => typeof r === 'number')
-  if (peek?.kind === 'element') highlightIds.push(peek.id)
-  const highlightKey = highlightIds.join(',')
+  const peekedElementId = peek?.kind === 'element' ? peek.id : null
+  const highlightKey = `${highlightIds.join(',')}|${peekedElementId ?? ''}`
   // What is open in an editor is drawn as the pending preview instead of as
   // itself, so the old geometry does not sit inside the new one.
   const editingElementId = draft?.editId
@@ -404,10 +412,23 @@ export function useSceneSync({
           units,
         ).filter((r) => !r.value.invalid)
       : []
-    const verdictOf = (r: EvaluatedDimension) => ({
-      notes: pinNotes(r),
-      over: r.verdict ? !r.verdict.pass : false,
-    })
+    const verdictOf = (r: EvaluatedDimension) => {
+      if (!r.verdict) {
+        return {
+          notes: pinNotes(r),
+          over: false,
+        }
+      }
+      const info = dimensionTypeInfo(r.dim.type)
+      const compact = formatCompactTolerance(r.verdict, r.dim.limit, info.unit, units)
+      return {
+        notes: [],
+        over: !r.verdict.pass,
+        pass: r.verdict.pass,
+        badge: compact.badge,
+        compactSub: compact.pinSub,
+      }
+    }
     const pairs: OverlayPair[] = rows
       .filter((r) => r.value.segment)
       .map((r) => ({
@@ -451,7 +472,7 @@ export function useSceneSync({
       pairs,
       angles,
       tags,
-      (showElements || items.length > 0) && !elementsKeyHides,
+      (showElements || items.length > 0) && !elementsKeyHides && !wizardHidesMeasure,
       new Set(elements.map((e) => e.id)),
     )
     // A hidden element's surface tint goes with its overlay — and outside the
@@ -464,13 +485,13 @@ export function useSceneSync({
     // A plugin's workspace shows the elements as datums, and nothing of the
     // surfaces they were fitted to.
     sceneRef.current?.setHiddenRegions(
-      (elementsWorkspace && !elementsKeyHides
+      (elementsWorkspace && !elementsKeyHides && !wizardHidesMeasure
         ? elements.filter((e) => !shown(e) || e.id === editingElementId)
         : elements
       ).map((e) => e.id),
     )
     // Overlays were rebuilt, so the selection glow has to be re-applied.
-    if (drew) sceneRef.current?.setHighlightedElements(highlightIds)
+    if (drew) sceneRef.current?.setHighlightedElements(highlightIds, peekedElementId)
     // Runs on the listed dependencies only, not on everything it reads.
   }, [
     elements,
@@ -480,6 +501,7 @@ export function useSceneSync({
     elementsWorkspace,
     showElements,
     elementsKeyHides,
+    wizardHidesMeasure,
     candidates,
     targetId,
     bareSurface,
@@ -490,7 +512,7 @@ export function useSceneSync({
   ])
 
   useEffect(() => {
-    sceneRef.current?.setHighlightedElements(highlightIds)
+    sceneRef.current?.setHighlightedElements(highlightIds, peekedElementId)
     // Runs on the listed dependencies only, not on everything it reads.
   }, [highlightKey])
 
@@ -548,8 +570,8 @@ export function useSceneSync({
   // labels too, and that workspace has no key for them.
   const showLabels = useStore((s) => s.showLabels)
   useEffect(() => {
-    sceneRef.current?.setLabelsVisible(!elementsWorkspace || showLabels)
-  }, [elementsWorkspace, showLabels])
+    sceneRef.current?.setLabelsVisible(!wizardHidesMeasure && (!elementsWorkspace || showLabels))
+  }, [elementsWorkspace, showLabels, wizardHidesMeasure])
 
   // The section being made: its plane through the part, the cut so far, and
   // the grip that slides it. The cut lags the plane by one worker round trip
@@ -733,8 +755,16 @@ export function useSceneSync({
   // does not resolve through, so a click on the surface it covers still pins a
   // reading off the map. Bare scan does too: the element regions are hidden
   // outside the measure workspace, and a hidden region owns no clicks.
+  const generalBrowsePick =
+    elementsWorkspace &&
+    !noviceMode &&
+    draft === null &&
+    dimDraft === null &&
+    sectionDraft === null &&
+    alignDraft === null
   const wantsElementPicks =
     candidates ||
+    generalBrowsePick ||
     (elementsWorkspace &&
       (((dimDraft !== null ||
         sectionDraft !== null ||
@@ -744,9 +774,13 @@ export function useSceneSync({
   useEffect(() => {
     sceneRef.current?.setElementPickEnabled(wantsElementPicks)
   }, [wantsElementPicks])
-  // A section being made lights the element under the cursor, as it lights
-  // the coordinate planes on offer: either is what a click would cut along.
-  const sectionLights = elementsWorkspace && sectionDraft !== null && draft === null
+  // A section being made, smart dimension, or general browse mode lights the
+  // element under the cursor so the part says what a click would take.
+  const sectionLights =
+    elementsWorkspace &&
+    ((sectionDraft !== null && draft === null) ||
+      (dimDraft !== null && draft === null) ||
+      generalBrowsePick)
   useEffect(() => {
     sceneRef.current?.setElementHoverLights(sectionLights)
   }, [sectionLights])

@@ -6,6 +6,7 @@
 import { providesRole, type RefRole } from '../core/elements/refs'
 import type { ElementKind } from '../core/types'
 import type { Element } from '../state/store'
+import { useT } from '../i18n'
 
 /** Elements that can fill a reference slot of one of the given roles, minus
  *  any that would close a loop (an edited element and its dependents). `kinds`
@@ -36,9 +37,10 @@ export function NameField({
   testId: string
   onChange: (name: string) => void
 }) {
+  const { t } = useT()
   return (
     <label className="field">
-      <span>名稱</span>
+      <span>{t('ui.refSelect.name')}</span>
       <input type="text" data-test={testId} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   )
@@ -54,7 +56,7 @@ export function RefSelect({
   value,
   testId,
   picking,
-  placeholder = '請選擇...',
+  placeholder,
   onChange,
   onPickNew,
 }: {
@@ -72,6 +74,8 @@ export function RefSelect({
   /** Offered on point slots: create the point by clicking the scan. */
   onPickNew?: () => void
 }) {
+  const { t } = useT()
+  const emptyLabel = placeholder ?? t('ui.refSelect.placeholder')
   return (
     <label className="field">
       <span>{label}</span>
@@ -83,7 +87,7 @@ export function RefSelect({
           else onChange(e.target.value === '' ? null : Number(e.target.value))
         }}
       >
-        <option value="">{placeholder}</option>
+        <option value="">{emptyLabel}</option>
         {options.map((el) => (
           <option key={el.id} value={el.id}>
             {el.name}
@@ -93,7 +97,7 @@ export function RefSelect({
             the one the select shows selected then. */}
         {onPickNew && (
           <option value="__pick__">
-            {picking ? '選取中 — 請點擊掃描件...' : '+ 在掃描件上選取點...'}
+            {picking ? t('ui.refSelect.picking') : t('ui.refSelect.pickPoint')}
           </option>
         )}
       </select>

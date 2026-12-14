@@ -5,6 +5,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { useLength } from '../../../../src/app/useUnits'
 import { useMark } from '../../../../src/state/markStore'
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { MarkTools } from '../../../../src/ui/MarkTools'
 import { NumberField } from '../../../../src/ui/NumberField'
@@ -22,6 +23,7 @@ export function OffsetTool({
   onOffset: () => void
   onClear: () => void
 }) {
+  const { t } = useT()
   // Only what the panel reads: the whole store would render it again on
   // every write to it, the cut preview's while its offset is dragged.
   const m = useMeshTools(
@@ -39,21 +41,28 @@ export function OffsetTool({
   const regional = m.offsetScope === 'marked'
   const expand = m.offsetDirection === 'expand'
   const len = useLength()
+  const distText = typedLen(m.offsetDistance, len.units)
 
   return (
     <div className="group" data-test="offset-tool">
       <div className="sec-head">
-        法向偏移
-        <InfoDot title="法向擴張／收縮">
+        {t('mesh.offset.title')}
+        <InfoDot title={t('mesh.offset.infoTitle')}>
           <p>
-            將表面每一點沿法向量等距移動：<b>向外擴張</b>會使外形變大、內孔縮小；<b>向內收縮</b>則使外形縮小、內孔放大（與等比縮放不同）。適合補償顯像劑厚度、3D 列印裝配間隙或尺寸微調；按 <b>Ctrl+Z</b> 可復原。
+            {t('mesh.offset.infoPre')}
+            <b>{t('mesh.offset.dirExpand')}</b>
+            {t('mesh.offset.infoMid1')}
+            <b>{t('mesh.offset.dirShrink')}</b>
+            {t('mesh.offset.infoMid2')}
+            <b>Ctrl+Z</b>
+            {t('mesh.offset.infoPost')}
           </p>
         </InfoDot>
       </div>
 
       <div className="field">
-        <span>套用範圍</span>
-        <div className="moderow" role="radiogroup" aria-label="套用範圍">
+        <span>{t('mesh.offset.scopeLabel')}</span>
+        <div className="moderow" role="radiogroup" aria-label={t('mesh.offset.scopeAria')}>
           {(['all', 'marked'] as const).map((scope) => (
             <button
               key={scope}
@@ -63,18 +72,18 @@ export function OffsetTool({
               data-test={`offset-scope-${scope}`}
               disabled={busy}
               onClick={() => m.setOffsetScope(scope)}
-              title={scope === 'all' ? '偏移整個零件表面' : '僅偏移手動標記的局部區域'}
+              title={scope === 'all' ? t('mesh.offset.scopeAllTitle') : t('mesh.offset.scopeMarkedTitle')}
             >
-              {scope === 'all' ? '整個零件' : '標記區域'}
+              {scope === 'all' ? t('mesh.offset.scopeAll') : t('mesh.offset.scopeMarked')}
             </button>
           ))}
         </div>
       </div>
-      {regional && <MarkTools escapeNote="標記將保留至執行偏移或清除為止。" onClear={onClear} />}
+      {regional && <MarkTools escapeNote={t('mesh.offset.escapeNote')} onClear={onClear} />}
 
       <div className="field">
-        <span>方向</span>
-        <div className="moderow" role="radiogroup" aria-label="偏移方向">
+        <span>{t('mesh.offset.dirLabel')}</span>
+        <div className="moderow" role="radiogroup" aria-label={t('mesh.offset.dirAria')}>
           {(['expand', 'shrink'] as const).map((direction) => (
             <button
               key={direction}
@@ -84,16 +93,16 @@ export function OffsetTool({
               data-test={`offset-${direction}`}
               disabled={busy}
               onClick={() => m.setOffsetDirection(direction)}
-              title={direction === 'expand' ? '沿法線向外擴張（外形變大、內孔變小）' : '沿法線向內收縮（外形變小、內孔變大）'}
+              title={direction === 'expand' ? t('mesh.offset.dirExpandTitle') : t('mesh.offset.dirShrinkTitle')}
             >
-              {direction === 'expand' ? '向外擴張' : '向內收縮'}
+              {direction === 'expand' ? t('mesh.offset.dirExpand') : t('mesh.offset.dirShrink')}
             </button>
           ))}
         </div>
       </div>
 
       <NumberField
-        label="偏移距離"
+        label={t('mesh.offset.distLabel')}
         testId="offset-distance"
         value={m.offsetDistance}
         step={0.01}
@@ -101,7 +110,7 @@ export function OffsetTool({
         kind="length"
         disabled={busy}
         onCommit={m.setOffsetDistance}
-        hint="表面沿法向量偏移的距離（適合相對零件特徵較小的微調）。"
+        hint={t('mesh.offset.distHint')}
       />
 
       <button
@@ -114,14 +123,16 @@ export function OffsetTool({
         {m.editing ? (
           <>
             <span className="spinner" />
-            {expand ? '擴張中...' : '收縮中...'}
+            {expand ? t('mesh.offset.expanding') : t('mesh.offset.shrinking')}
           </>
+        ) : regional ? (
+          t(expand ? 'mesh.offset.runMarkedExpand' : 'mesh.offset.runMarkedShrink', { dist: distText })
         ) : (
-          `${regional ? '標記區域' : ''}${expand ? '向外擴張' : '向內收縮'} ${typedLen(m.offsetDistance, len.units)}`
+          t(expand ? 'mesh.offset.runAllExpand' : 'mesh.offset.runAllShrink', { dist: distText })
         )}
       </button>
       {regional && marked === 0 && (
-        <p className="hint">請先使用上方框選、筆刷或套索標記要偏移的區域。</p>
+        <p className="hint">{t('mesh.offset.markHint')}</p>
       )}
     </div>
   )

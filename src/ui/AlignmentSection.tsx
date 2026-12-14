@@ -23,38 +23,40 @@ import { InfoDot } from './InfoDot'
 import { providersFor } from './RefSelect'
 import { useLength } from '../app/useUnits'
 import { ScaleBox } from './ScaleBox'
+import { useT } from '../i18n'
 
 /** What the levelled direction becomes, said the way a person holds a part:
  *  which side of it the picked face is. The face's outward direction maps onto
  *  the signed axis — a bottom face faces down, so it lands on the floor plane.
  *  Ordered by how often each is what the user means. */
-const FACE_CHOICES: { axis: AxisDir; label: string }[] = [
-  { axis: 'z-', label: '底面 — 朝下 (−Z)' },
-  { axis: 'z+', label: '頂面 — 朝上 (+Z)' },
-  { axis: 'y-', label: '前面 — 朝向您 (−Y)' },
-  { axis: 'y+', label: '後面 — 背向您 (+Y)' },
-  { axis: 'x+', label: '右面 — 朝右 (+X)' },
-  { axis: 'x-', label: '左面 — 朝左 (−X)' },
+const FACE_CHOICES: { axis: AxisDir; labelKey: string }[] = [
+  { axis: 'z-', labelKey: 'coord.align.faceZMinus' },
+  { axis: 'z+', labelKey: 'coord.align.faceZPlus' },
+  { axis: 'y-', labelKey: 'coord.align.faceYMinus' },
+  { axis: 'y+', labelKey: 'coord.align.faceYPlus' },
+  { axis: 'x+', labelKey: 'coord.align.faceXPlus' },
+  { axis: 'x-', labelKey: 'coord.align.faceXMinus' },
 ]
 
 /** Which way the step-2 edge runs, in the same on-screen words. The stage's
  *  origin arrows show the same directions in the viewport. */
-const EDGE_CHOICES: { axis: AxisDir; label: string }[] = [
-  { axis: 'x+', label: '+X — 向右' },
-  { axis: 'x-', label: '−X — 向左' },
-  { axis: 'y+', label: '+Y — 向後' },
-  { axis: 'y-', label: '−Y — 向前' },
-  { axis: 'z+', label: '+Z — 向上' },
-  { axis: 'z-', label: '−Z — 向下' },
+const EDGE_CHOICES: { axis: AxisDir; labelKey: string }[] = [
+  { axis: 'x+', labelKey: 'coord.align.edgeXPlus' },
+  { axis: 'x-', labelKey: 'coord.align.edgeXMinus' },
+  { axis: 'y+', labelKey: 'coord.align.edgeYPlus' },
+  { axis: 'y-', labelKey: 'coord.align.edgeYMinus' },
+  { axis: 'z+', labelKey: 'coord.align.edgeZPlus' },
+  { axis: 'z-', labelKey: 'coord.align.edgeZMinus' },
 ]
 
 /** Numbered heading of one alignment step. */
 function StepHead({ n, text, optional }: { n: number; text: string; optional?: boolean }) {
+  const { t } = useT()
   return (
     <div className="stephead">
       <span className="stepno">{n}</span>
       {text}
-      {optional && <span className="step-opt">選填</span>}
+      {optional && <span className="step-opt">{t('coord.align.optional')}</span>}
     </div>
   )
 }
@@ -62,12 +64,12 @@ function StepHead({ n, text, optional }: { n: number; text: string; optional?: b
 /** The six inputs of the manual move / rotate box, in the order the values
  *  are stored. A move is a length, typed in the units shown. */
 const MANUAL_FIELDS = [
-  { key: 'mx', label: '平移 X', unit: 'length' },
-  { key: 'my', label: '平移 Y', unit: 'length' },
-  { key: 'mz', label: '平移 Z', unit: 'length' },
-  { key: 'rx', label: '繞 X 軸旋轉', unit: '°' },
-  { key: 'ry', label: '繞 Y 軸旋轉', unit: '°' },
-  { key: 'rz', label: '繞 Z 軸旋轉', unit: '°' },
+  { key: 'mx', labelKey: 'coord.align.moveX', unit: 'length' },
+  { key: 'my', labelKey: 'coord.align.moveY', unit: 'length' },
+  { key: 'mz', labelKey: 'coord.align.moveZ', unit: 'length' },
+  { key: 'rx', labelKey: 'coord.align.rotX', unit: '°' },
+  { key: 'ry', labelKey: 'coord.align.rotY', unit: '°' },
+  { key: 'rz', labelKey: 'coord.align.rotZ', unit: '°' },
 ] as const
 
 /** One alignment slot: an existing element, or the option to fill the slot by
@@ -97,6 +99,7 @@ function AlignSelect({
   onChange: (id: number | null) => void
   onPick: () => void
 }) {
+  const { t } = useT()
   const options = providersFor(roles, elements)
   const selectValue = picking
     ? '__pick__'
@@ -117,10 +120,10 @@ function AlignSelect({
             onChange(e.target.value === '' ? null : Number(e.target.value))
         }}
       >
-        <option value="">請選擇...</option>
+        <option value="">{t('coord.common.selectPlaceholder')}</option>
         {picks >= need && !picking && (
           <option value="__picked__">
-            {need === 1 ? '已選取 1 點 ✓' : `已選取 ${need} 點 ✓`}
+            {need === 1 ? t('coord.align.pickedOne') : t('coord.align.pickedMany', { need })}
           </option>
         )}
         {options.map((el) => (
@@ -130,8 +133,8 @@ function AlignSelect({
         ))}
         <option value="__pick__">
           {picking
-            ? `選取中 — 已選取 ${picks} / ${need} 點...`
-            : `+ 在掃描件上選取 ${need} 點...`}
+            ? t('coord.align.pickingProgress', { picks, need })
+            : t('coord.align.pickOnScan', { need })}
         </option>
       </select>
     </label>
@@ -165,6 +168,7 @@ export function AlignmentSection({
 }) {
   const fileName = useStore((s) => s.fileName)
   const busy = useStore((s) => s.busy)
+  const { t } = useT()
   const elements = useStore((s) => s.elements)
   const modelSize = useStore((s) => s.modelSize)
   const alignDraft = useStore((s) => s.alignDraft)
@@ -186,6 +190,8 @@ export function AlignmentSection({
   // Held as typed — the moves in the units shown — and turned into
   // millimetres when applied.
   const [manual, setManual] = useState<number[] | null>(null)
+  const [collapsed, setCollapsed] = useState(true)
+  const isOpen = !collapsed || alignDraft !== null || scaleDraft !== null || manual !== null
   const len = useLength()
   const manualNums = manual?.map((v) => (Number.isFinite(v) ? v : 0)) ?? null
   const manualIdentity = manualNums === null || manualNums.every((v) => v === 0)
@@ -205,45 +211,56 @@ export function AlignmentSection({
 
   return (
     <div className="group">
-      <div className="sec-head">
-        座標對齊
-        <InfoDot title="座標對齊">
+      <div className={isOpen ? 'sec-head sec-head-collapsible open' : 'sec-head sec-head-collapsible'}>
+        <button
+          type="button"
+          className={isOpen ? 'sec-head-toggle open' : 'sec-head-toggle'}
+          data-test="alignment-toggle"
+          aria-expanded={isOpen}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <span>{t('coord.align.header')}</span>
+          <span className="sec-head-caret" aria-hidden="true">
+            {isOpen ? t('coord.common.collapse') : t('coord.common.expand')}
+          </span>
+        </button>
+        <InfoDot title={t('coord.align.infoTitle')}>
+          <p>{t('coord.align.infoP1')}</p>
           <p>
-            設定零件的 X、Y、Z 座標軸與原點位置。未對齊前，掃描件會停留在掃描儀匯出的任意姿態，高度與軸向偏移將無從對應。
+            <b>{t('coord.align.autoAlign')}</b>
+            {t('coord.align.infoP2')}
           </p>
           <p>
-            <b>自動對齊</b>會分析掃描件主要平面、圓柱軸向與擺放底面，自動預填 3-2-1 基準並即時預覽。
+            <b>{t('coord.align.datumAlign')}</b>
+            {t('coord.align.infoP3')}
           </p>
           <p>
-            <b>3-2-1 基準對齊</b>可依序指定基準面、方向軸與原點，支援選用已擬合元素或直接在掃描件上點選。
+            <b>{t('coord.align.applySymmetry')}</b>
+            {t('coord.align.infoP4')}
           </p>
           <p>
-            <b>套用對稱面</b>會將零件的對稱平面對齊至最接近的座標基準面並歸零原點。
-          </p>
-          <p>
-            <b>數值平移／旋轉</b>與<b>縮放零件比例</b>可用於精確輸入座標變換或校正攝影測量模型的真實尺寸。
+            <b>{t('coord.align.manualMove')}</b>
+            {t('coord.align.infoAnd')}
+            <b>{t('coord.align.scalePart')}</b>
+            {t('coord.align.infoP5')}
           </p>
         </InfoDot>
       </div>
-      {alignDraft === null && scaleDraft !== null ? (
+      {isOpen && (alignDraft === null && scaleDraft !== null ? (
         <ScaleBox refusal={refusal} onApply={onApplyScale} />
       ) : alignDraft === null && manual !== null ? (
         <div className="draftbox">
           <div className="sec-head">
-            數值平移／旋轉
-            <InfoDot title="數值平移／旋轉">
-              <p>
-                沿全域座標軸輸入平移距離 ({len.word()}) 與旋轉角度 (°)。
-              </p>
-              <p>
-                系統會先繞原點依序旋轉 X、Y、Z，再執行平移。
-              </p>
+            {t('coord.align.manualMove')}
+            <InfoDot title={t('coord.align.manualMove')}>
+              <p>{t('coord.align.manualInfoP1', { unit: len.word() })}</p>
+              <p>{t('coord.align.manualInfoP2')}</p>
             </InfoDot>
           </div>
           {MANUAL_FIELDS.map((f, i) => (
             <label className="field" key={f.key}>
               <span>
-                {f.label} ({f.unit === 'length' ? len.word() : f.unit})
+                {t(f.labelKey)} ({f.unit === 'length' ? len.word() : f.unit})
               </span>
               <input
                 type="number"
@@ -275,11 +292,11 @@ export function AlignmentSection({
               setManual(null)
             }}
           >
-            套用移動
+            {t('coord.align.applyMove')}
           </button>
           <div className="toolrow">
             <button data-test="cancel-manual" onClick={() => setManual(null)}>
-              取消
+              {t('coord.common.cancel')}
             </button>
           </div>
         </div>
@@ -291,7 +308,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={onAutoAlign}
           >
-            自動對齊
+            {t('coord.align.autoAlign')}
           </button>
           <button
             className="block"
@@ -299,7 +316,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={onStartAlignment}
           >
-            3-2-1 基準對齊
+            {t('coord.align.datumAlign')}
           </button>
           <button
             className="block"
@@ -307,7 +324,7 @@ export function AlignmentSection({
             disabled={!fileName || busy}
             onClick={() => setManual([NaN, NaN, NaN, NaN, NaN, NaN])}
           >
-            數值平移／旋轉
+            {t('coord.align.manualMove')}
           </button>
           <button
             className="block"
@@ -318,20 +335,30 @@ export function AlignmentSection({
               startScale()
             }}
           >
-            縮放零件比例
+            {t('coord.align.scalePart')}
           </button>
           {noSize && (
             <p className="hint" data-test="scale-size-note">
               {noSize.why === 'meshroom'
-                ? '此檔案疑似來自攝影測量（Meshroom），可能不含真實物理尺寸。'
-                : `此掃描件跨距為 ${len.fmt(2 * modelSize, 3)}，尺寸偏${noSize.why === 'small' ? '小' : '大'}，單位可能不正確。`}
-              請使用實測長度進行比例校正。
+                ? t('coord.align.scaleMeshroom')
+                : t('coord.align.scaleSpanWarn', {
+                    span: len.fmt(2 * modelSize, 3),
+                    sizeWord: noSize.why === 'small' ? t('coord.align.sizeSmall') : t('coord.align.sizeLarge'),
+                  })}
+              {t('coord.align.scaleCalibrateHint')}
             </p>
           )}
           {scanScale && (
             <p className="hint" data-test="scale-record">
-              已縮放 ×{+scanScale.factor.toPrecision(6)}
-              {scanScale.references.length > 0 && `（依據：${scanScale.references.map((r) => r.label).join('、')}）`}。
+              {t('coord.align.scaledRecord', {
+                factor: +scanScale.factor.toPrecision(6),
+                refs:
+                  scanScale.references.length > 0
+                    ? t('coord.align.scaledRefs', {
+                        list: scanScale.references.map((r) => r.label).join(t('coord.common.listSep')),
+                      })
+                    : '',
+              })}
             </p>
           )}
           {appliedAlignment !== null && (
@@ -341,26 +368,31 @@ export function AlignmentSection({
               disabled={busy}
               onClick={onResetAlignment}
             >
-              重置對齊
+              {t('coord.align.resetAlign')}
             </button>
           )}
         </>
       ) : (
         <div className="draftbox">
           <div className="sec-head">
-            3-2-1 基準對齊
-            <InfoDot title="3-2-1 基準對齊">
+            {t('coord.align.datumAlign')}
+            <InfoDot title={t('coord.align.datumAlign')}>
               <p>
-                共三個步驟，僅第一步為必填。調整過程會在 3D 視窗即時預覽，按下<b>確認對齊</b>後才會套用。
+                {t('coord.align.datumInfoP1A')}
+                <b>{t('coord.align.confirmAlign')}</b>
+                {t('coord.align.datumInfoP1B')}
               </p>
               <p>
-                <b>1 · 基準平面</b> — 選用已量測的平面或圓柱，或在零件表面點選 3 點，並指定該面朝向。
+                <b>{t('coord.align.datumInfoS1Title')}</b>
+                {t('coord.align.datumInfoS1Body')}
               </p>
               <p>
-                <b>2 · 基準方向</b> — 選用平面、圓柱或在邊緣點選 2 點，固定零件在平面上的旋轉角度。
+                <b>{t('coord.align.datumInfoS2Title')}</b>
+                {t('coord.align.datumInfoS2Body')}
               </p>
               <p>
-                <b>3 · 移動原點</b> — 指定設為 X0 Y0 Z0 的角點或特徵。
+                <b>{t('coord.align.datumInfoS3Title')}</b>
+                {t('coord.align.datumInfoS3Body')}
               </p>
             </InfoDot>
           </div>
@@ -369,9 +401,9 @@ export function AlignmentSection({
               {alignDraft.proposal}
             </p>
           )}
-          <StepHead n={1} text="設定基準平面" />
+          <StepHead n={1} text={t('coord.align.step1')} />
           <AlignSelect
-            label="基準面"
+            label={t('coord.align.primaryLabel')}
             roles={['plane', 'axis']}
             value={alignDraft.primary}
             picks={alignDraft.primaryPicks.length}
@@ -383,7 +415,7 @@ export function AlignmentSection({
             onPick={() => beginAlignmentPick('primary')}
           />
           <label className="field">
-            <span>該面為零件的</span>
+            <span>{t('coord.align.primaryAxisLabel')}</span>
             <select
               data-test="align-primary-axis"
               value={alignDraft.primaryAxis}
@@ -391,14 +423,14 @@ export function AlignmentSection({
             >
               {FACE_CHOICES.map((c) => (
                 <option key={c.axis} value={c.axis}>
-                  {c.label}
+                  {t(c.labelKey)}
                 </option>
               ))}
             </select>
           </label>
-          <StepHead n={2} text="對齊方向軸" optional />
+          <StepHead n={2} text={t('coord.align.step2')} optional />
           <AlignSelect
-            label="方向基準"
+            label={t('coord.align.secondaryLabel')}
             roles={['plane', 'axis']}
             value={alignDraft.secondary}
             picks={alignDraft.secondaryPicks.length}
@@ -411,7 +443,7 @@ export function AlignmentSection({
           />
           {(alignDraft.secondary !== null || alignDraft.secondaryPicks.length > 0) && (
             <label className="field">
-              <span>指向方向</span>
+              <span>{t('coord.align.secondaryAxisLabel')}</span>
               <select
                 data-test="align-secondary-axis"
                 value={alignDraft.secondaryAxis}
@@ -421,15 +453,15 @@ export function AlignmentSection({
                   (c) => axisIndex(c.axis) !== axisIndex(alignDraft.primaryAxis),
                 ).map((c) => (
                   <option key={c.axis} value={c.axis}>
-                    {c.label}
+                    {t(c.labelKey)}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          <StepHead n={3} text="移動至原點" optional />
+          <StepHead n={3} text={t('coord.align.step3')} optional />
           <AlignSelect
-            label="原點位置"
+            label={t('coord.align.originLabel')}
             roles={['point']}
             value={alignDraft.origin}
             picks={alignDraft.originPicks.length}
@@ -454,10 +486,10 @@ export function AlignmentSection({
             className="block"
             data-test="align-symmetry"
             disabled={busy || alignDraft.pickSlot !== null}
-            title="搜尋掃描件的對稱平面並將其對齊至最接近的座標平面與原點"
+            title={t('coord.align.symmetryTitle')}
             onClick={onAlignSymmetry}
           >
-            套用對稱面
+            {t('coord.align.applySymmetry')}
           </button>
           <button
             className="primary block"
@@ -466,7 +498,7 @@ export function AlignmentSection({
             disabled={!alignReady || busy}
             onClick={() => alignReady && onApplyAlignment(alignReady.rigid)}
           >
-            確認對齊
+            {t('coord.align.confirmAlign')}
           </button>
           <div className="toolrow">
             {alignDraft.pickSlot !== null && (
@@ -475,15 +507,15 @@ export function AlignmentSection({
                 disabled={alignSlotPicks(alignDraft, alignDraft.pickSlot).length === 0}
                 onClick={undoAlignmentPick}
               >
-                復原上一點
+                {t('coord.align.undoPick')}
               </button>
             )}
             <button data-test="cancel-alignment" onClick={cancelAlignment}>
-              取消
+              {t('coord.common.cancel')}
             </button>
           </div>
         </div>
-      )}
+      ))}
     </div>
   )
 }

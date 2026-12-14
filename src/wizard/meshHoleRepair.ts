@@ -8,6 +8,8 @@
 // 4. 強健 3D 鋪面補洞（3D 最小夾角／最短對角線／最小面積 Advancing Front
 //    ＋ 原始有向邊界錨定之 BFS 一致繞序修正 ＋ 選用細分與純內插拉普拉斯平滑）
 
+import { t } from '../i18n'
+
 export interface RepairSourceMesh {
   /** 唯讀掃描網格頂點陣列（模型局部座標） */
   positions: Float32Array
@@ -81,7 +83,7 @@ const UMBRELLA_FAIRING_ITERS = 7
 /** 傘狀平滑阻尼係數（保持穩定不膨脹） */
 const UMBRELLA_LAMBDA = 0.55
 
-interface WeldedMesh {
+export interface WeldedMesh {
   /** 可動態擴充的焊接頂點座標（3 floats / vertex） */
   vx: number[]
   vy: number[]
@@ -121,7 +123,7 @@ function undirKey(u: number, v: number, stride: number): number {
  * 步驟 1：空間頂點焊接（< 0.001 mm）＋ 退化／重複三角形過濾。
  * 若提供 4×4 column-major worldMatrix，則直接轉換至世界座標。
  */
-function weldSourceMesh(
+export function weldSourceMesh(
   source: RepairSourceMesh,
   worldMatrix?: ArrayLike<number> | null,
 ): WeldedMesh {
@@ -301,7 +303,7 @@ function collectBoundaryEdges(mesh: WeldedMesh): BoundaryEdgeData {
 }
 
 /** 將開放邊界半邊串接為封閉迴路並計算各迴路包圍盒直徑與線框座標 */
-function traceBoundaryLoops(mesh: WeldedMesh): { loops: HoleLoopInfo[]; totalBoundaryEdges: number } {
+export function traceBoundaryLoops(mesh: WeldedMesh): { loops: HoleLoopInfo[]; totalBoundaryEdges: number } {
   const { vx, vy, vz } = mesh
   const { outMap, totalBoundaryEdges } = collectBoundaryEdges(mesh)
 
@@ -312,6 +314,7 @@ function traceBoundaryLoops(mesh: WeldedMesh): { loops: HoleLoopInfo[]; totalBou
   }
 
   const rawLoops: number[][] = []
+  const openChains: number[][] = []
 
   const takeNext = (u: number, prev: number): number => {
     const list = outMap.get(u)
@@ -364,6 +367,7 @@ function traceBoundaryLoops(mesh: WeldedMesh): { loops: HoleLoopInfo[]; totalBou
       let curr = list[si]
       let guard = 0
       const maxSteps = totalBoundaryEdges + 4
+      let closedAtStart = false
 
       while (curr !== -1 && guard++ < maxSteps) {
         const hitIdx = indexInPath.get(curr)
@@ -372,13 +376,97 @@ function traceBoundaryLoops(mesh: WeldedMesh): { loops: HoleLoopInfo[]; totalBou
           if (loop.length >= 3) {
             rawLoops.push(loop)
           }
-          break
+          if (hitIdx === 0) {
+            closedAtStart = true
+            break
+          }
+          // 在蝴蝶結頂點（Pinch Vertex）剝離子迴路後，保留前綴並從該頂點的下一條未走訪出邊繼續追蹤
+          for (let k = hitIdx + 1; k < path.length; k++) {
+            indexInPath.delete(path[k])
+          }
+          path.length = hitIdx + 1
+          prev = path[hitIdx - 1]
+          curr = takeNext(curr, prev)
+          continue
         }
         indexInPath.set(curr, path.length)
         path.push(curr)
         const nxt = takeNext(curr, prev)
         prev = curr
         curr = nxt
+      }
+
+      if (!closedAtStart && path.length >= 2) {
+        openChains.push(path)
+      }
+    }
+  }
+
+  // 串接因起始點不同而被拆成多段的開放邊界鏈（tail === head）
+  if (openChains.length > 0) {
+    const headMap = new Map<number, number[]>()
+    const aliveChain = new Uint8Array(openChains.length)
+    aliveChain.fill(1)
+
+    for (let i = 0; i < openChains.length; i++) {
+      const h = openChains[i][0]
+      let bucket = headMap.get(h)
+      if (!bucket) {
+        bucket = [i]
+        headMap.set(h, bucket)
+      } else {
+        bucket.push(i)
+      }
+    }
+
+    for (let i = 0; i < openChains.length; i++) {
+      if (!aliveChain[i]) continue
+      let chain = openChains[i]
+      let merged = true
+      while (merged) {
+        merged = false
+        const tail = chain[chain.length - 1]
+        if (tail === chain[0] && chain.length >= 4) {
+          rawLoops.push(chain.slice(0, chain.length - 1))
+          aliveChain[i] = 0
+          break
+        }
+        const candidates = headMap.get(tail)
+        if (!candidates) break
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const j = candidates[ci]
+          if (j === i || !aliveChain[j]) continue
+          const nextChain = openChains[j]
+          for (let k = 1; k < nextChain.length; k++) {
+            chain.push(nextChain[k])
+          }
+          aliveChain[j] = 0
+          merged = true
+          break
+        }
+      }
+    }
+
+    // 非流形毛邊容錯：開放鏈頭尾距離 < 總長度 15% 或 < 5 mm 時，仍視為有效破洞候選
+    for (let i = 0; i < openChains.length; i++) {
+      if (!aliveChain[i]) continue
+      const chain = openChains[i]
+      if (chain.length < 3) continue
+      const first = chain[0]
+      const last = chain[chain.length - 1]
+      if (first === last) {
+        if (chain.length >= 4) rawLoops.push(chain.slice(0, chain.length - 1))
+        continue
+      }
+      let chainLen = 0
+      for (let k = 0; k < chain.length - 1; k++) {
+        const u = chain[k]
+        const v = chain[k + 1]
+        chainLen += Math.hypot(vx[v] - vx[u], vy[v] - vy[u], vz[v] - vz[u])
+      }
+      const gapDist = Math.hypot(vx[last] - vx[first], vy[last] - vy[first], vz[last] - vz[first])
+      if (chainLen > 1e-12 && (gapDist < chainLen * 0.15 || gapDist < 5.0)) {
+        rawLoops.push(chain)
       }
     }
   }
@@ -453,7 +541,7 @@ export function scanOpenHoles(source: RepairSourceMesh): HoleScanResult {
  * 3. 移除孤立小碎塊連通分量
  * 4. 移除非流形蝴蝶結頂點（Pinch Vertex，單一頂點連通多於 1 組扇形或 > 2 條邊界邊）
  */
-function cleanMeshAfterDeletion(
+export function cleanMeshAfterDeletion(
   mesh: WeldedMesh,
   touchedVerts: Uint8Array,
   protectedVerts: Uint8Array | null,
@@ -906,7 +994,7 @@ function enforceConsistentPatchWinding(
  * ＋ 選用邊長細分與純內插拉普拉斯平滑（嚴禁沿法線向外推擠）。
  * 回傳新增的補洞三角形清單 [a, b, c][]，同時將細分產生的內部頂點直接寫入 mesh.vx/vy/vz。
  */
-function triangulateHoleAndFair(
+export function triangulateHoleAndFair(
   mesh: WeldedMesh,
   loop: number[],
   directedEdges: [number, number][],
@@ -1397,7 +1485,7 @@ function flipInteriorEdges(
 }
 
 /** 將焊接後的存活三角形與新增補洞三角形壓實為緊湊 Float32Array / Uint32Array */
-function packRepairedMesh(
+export function packRepairedMesh(
   mesh: WeldedMesh,
   extraTris: [number, number, number][],
 ): { positions: Float32Array; indices: Uint32Array; triangleCount: number } {
@@ -1586,7 +1674,7 @@ export function runBrushEraseAndRefill(
   options: BrushRepairOptions,
 ): RepairMeshResult {
   if (selectedFaces.size === 0) {
-    throw new Error('請先使用 3D 筆刷塗抹要抹除重鋪的爛洞或雜訊區域。')
+    throw new Error(t('wiz.repair.errBrushEmpty'))
   }
 
   const smoothFill = Boolean(options.smoothFill)
@@ -1608,7 +1696,7 @@ export function runBrushEraseAndRefill(
   }
 
   if (deletedByBrush === 0) {
-    throw new Error('選取範圍內無有效三角形可抹除，請重新塗抹。')
+    throw new Error(t('wiz.repair.errNoValidEraseTris'))
   }
 
   // 自動清理非流形懸掛邊、孤立小碎塊與蝴蝶結頂點
@@ -1631,6 +1719,260 @@ export function runBrushEraseAndRefill(
       for (let i = 0; i < patch.length; i++) addedTris.push(patch[i])
       filledLoops++
     }
+  }
+
+  let aliveAfter = 0
+  for (let t = 0; t < mesh.ta.length; t++) {
+    if (mesh.alive[t]) aliveAfter++
+  }
+  const removedTriangles = Math.max(0, initialAliveCount - aliveAfter)
+
+  const packed = packRepairedMesh(mesh, addedTris)
+  return {
+    ...packed,
+    filledLoops,
+    skippedLargeLoops: untouchedLoops,
+    removedTriangles,
+    addedTriangles: addedTris.length,
+    remainingLoops: untouchedLoops,
+  }
+}
+
+/**
+ * 局部 Taubin 防縮水平滑（λ = 0.5, μ = -0.53）：
+ * 僅針對剛補上的新面片頂點與周圍 1～2 圈接縫頂點執行平滑，並依圈數衰減權重，
+ * 同時鎖定任何殘存開放邊界或非流形邊頂點不移動，確保自然過渡且不破口。
+ */
+function applyLocalTaubinSmoothing(
+  mesh: WeldedMesh,
+  addedTris: [number, number, number][],
+  seedVerts: ReadonlySet<number>,
+  ringCount = 2,
+  iterations = 6,
+): void {
+  if (seedVerts.size === 0) return
+
+  const { vx, vy, vz, ta, tb, tc, alive } = mesh
+  const vCount = vx.length
+  const stride = vCount + 1
+
+  // 建立 1-ring 鄰接表與無向邊計數（邊計數 !== 2 者視為開放邊界／非流形邊並鎖定）
+  const edgeCounts = new Map<number, number>()
+  const adjSet: Set<number>[] = Array.from({ length: vCount }, () => new Set<number>())
+
+  const addTri = (a: number, b: number, c: number) => {
+    adjSet[a].add(b)
+    adjSet[a].add(c)
+    adjSet[b].add(a)
+    adjSet[b].add(c)
+    adjSet[c].add(a)
+    adjSet[c].add(b)
+    const k0 = undirKey(a, b, stride)
+    const k1 = undirKey(b, c, stride)
+    const k2 = undirKey(c, a, stride)
+    edgeCounts.set(k0, (edgeCounts.get(k0) ?? 0) + 1)
+    edgeCounts.set(k1, (edgeCounts.get(k1) ?? 0) + 1)
+    edgeCounts.set(k2, (edgeCounts.get(k2) ?? 0) + 1)
+  }
+
+  for (let t = 0; t < ta.length; t++) {
+    if (!alive[t]) continue
+    addTri(ta[t], tb[t], tc[t])
+  }
+  for (let i = 0; i < addedTris.length; i++) {
+    const [a, b, c] = addedTris[i]
+    addTri(a, b, c)
+  }
+
+  const locked = new Uint8Array(vCount)
+  for (const [key, cnt] of edgeCounts) {
+    if (cnt !== 2) {
+      const u = Math.floor(key / stride)
+      const v = key - u * stride
+      if (u >= 0 && u < vCount) locked[u] = 1
+      if (v >= 0 && v < vCount) locked[v] = 1
+    }
+  }
+
+  // BFS 擴張 1～2 圈接縫頂點，並依距離賦予衰減權重（新補面片與接縫 1.0，外擴第 1 圈 0.65，第 2 圈 0.35）
+  const ringDist = new Int8Array(vCount)
+  ringDist.fill(-1)
+  let frontier: number[] = []
+  for (const v of seedVerts) {
+    if (v >= 0 && v < vCount && ringDist[v] === -1) {
+      ringDist[v] = 0
+      frontier.push(v)
+    }
+  }
+  for (let r = 1; r <= ringCount; r++) {
+    const next: number[] = []
+    for (let i = 0; i < frontier.length; i++) {
+      for (const nb of adjSet[frontier[i]]) {
+        if (ringDist[nb] === -1) {
+          ringDist[nb] = r
+          next.push(nb)
+        }
+      }
+    }
+    frontier = next
+    if (frontier.length === 0) break
+  }
+
+  const targetVerts: number[] = []
+  const targetWeights: number[] = []
+  const ringWeight = [1.0, 0.65, 0.35]
+  for (let v = 0; v < vCount; v++) {
+    const d = ringDist[v]
+    if (d < 0 || locked[v]) continue
+    if (adjSet[v].size === 0) continue
+    targetVerts.push(v)
+    targetWeights.push(ringWeight[d] ?? 0.25)
+  }
+  if (targetVerts.length === 0) return
+
+  const adjArr: number[][] = targetVerts.map((v) => Array.from(adjSet[v]))
+  const nx = new Float64Array(targetVerts.length)
+  const ny = new Float64Array(targetVerts.length)
+  const nz = new Float64Array(targetVerts.length)
+
+  const TAUBIN_LAMBDA = 0.5
+  const TAUBIN_MU = -0.53
+
+  const stepPass = (factor: number) => {
+    for (let i = 0; i < targetVerts.length; i++) {
+      const v = targetVerts[i]
+      const nbs = adjArr[i]
+      let sx = 0
+      let sy = 0
+      let sz = 0
+      for (let j = 0; j < nbs.length; j++) {
+        const nb = nbs[j]
+        sx += vx[nb]
+        sy += vy[nb]
+        sz += vz[nb]
+      }
+      const inv = 1 / nbs.length
+      const w = factor * targetWeights[i]
+      nx[i] = vx[v] + w * (sx * inv - vx[v])
+      ny[i] = vy[v] + w * (sy * inv - vy[v])
+      nz[i] = vz[v] + w * (sz * inv - vz[v])
+    }
+    for (let i = 0; i < targetVerts.length; i++) {
+      const v = targetVerts[i]
+      vx[v] = nx[i]
+      vy[v] = ny[i]
+      vz[v] = nz[i]
+    }
+  }
+
+  for (let it = 0; it < iterations; it++) {
+    stepPass(TAUBIN_LAMBDA)
+    stepPass(TAUBIN_MU)
+  }
+}
+
+/**
+ * 3D 掃描版 Take off：一鍵抹除特徵（消孔／削凸起）四段自動巨集。
+ * 1. 刪除選區：移除所有被塗抹選中的三角面，並自動清除可能產生的孤立碎塊。
+ * 2. 微幅啃邊（Erode 1 圈）：向外擴張刪除 1 圈邊界三角面，徹底清掉孔口毛邊或浮雕根部殘留。
+ * 3. 依曲率自動補洞：呼叫既有補洞演算法，將產生的破口封閉填平。
+ * 4. 局部 Taubin 防縮水平滑：僅針對剛補上的新面片與周圍 1～2 圈接縫頂點執行 Taubin 局部平滑。
+ */
+export function runTakeoffEraseAndFill(
+  source: RepairSourceMesh,
+  selectedFaces: ReadonlySet<number>,
+  worldMatrix: ArrayLike<number> | null,
+): RepairMeshResult {
+  if (selectedFaces.size === 0) {
+    throw new Error(t('wiz.repair.errTakeoffEmpty'))
+  }
+
+  const mesh = weldSourceMesh(source, worldMatrix)
+  const initialAliveCount = mesh.ta.length
+  const vCount = mesh.vx.length
+  const touchedVerts = new Uint8Array(vCount)
+
+  // 保護原本就存在的開放邊界（例如底部大開口），避免啃邊時誤傷
+  const preScan = traceBoundaryLoops(mesh)
+  const protectedVerts = new Uint8Array(vCount)
+  for (const loop of preScan.loops) {
+    for (const v of loop.vertices) protectedVerts[v] = 1
+  }
+
+  // 1. 刪除選區並清除孤立碎塊
+  let deletedByBrush = 0
+  for (const origFace of selectedFaces) {
+    if (origFace < 0 || origFace >= mesh.origToWelded.length) continue
+    const wt = mesh.origToWelded[origFace]
+    if (wt < 0 || !mesh.alive[wt]) continue
+    mesh.alive[wt] = 0
+    touchedVerts[mesh.ta[wt]] = 1
+    touchedVerts[mesh.tb[wt]] = 1
+    touchedVerts[mesh.tc[wt]] = 1
+    // 若使用者刻意塗抹到原本開放孔口，解除該孔口頂點的保護以便完整消孔
+    protectedVerts[mesh.ta[wt]] = 0
+    protectedVerts[mesh.tb[wt]] = 0
+    protectedVerts[mesh.tc[wt]] = 0
+    deletedByBrush++
+  }
+
+  if (deletedByBrush === 0) {
+    throw new Error(t('wiz.repair.errNoValidEraseTris'))
+  }
+
+  cleanMeshAfterDeletion(mesh, touchedVerts, protectedVerts)
+
+  // 2. 微幅啃邊（Erode 1 圈）：向外擴張刪除 1 圈邊界三角面
+  const midScan = traceBoundaryLoops(mesh)
+  const frontier = new Uint8Array(vCount)
+  for (const loop of midScan.loops) {
+    if (!loop.vertices.some((v) => touchedVerts[v] === 1)) continue
+    for (const v of loop.vertices) frontier[v] = 1
+  }
+  for (let t = 0; t < mesh.ta.length; t++) {
+    if (!mesh.alive[t]) continue
+    const a = mesh.ta[t], b = mesh.tb[t], c = mesh.tc[t]
+    if (protectedVerts[a] || protectedVerts[b] || protectedVerts[c]) continue
+    if (frontier[a] || frontier[b] || frontier[c]) {
+      mesh.alive[t] = 0
+      touchedVerts[a] = 1
+      touchedVerts[b] = 1
+      touchedVerts[c] = 1
+    }
+  }
+
+  cleanMeshAfterDeletion(mesh, touchedVerts, protectedVerts)
+
+  // 3. 依曲率自動補洞
+  const postScan = traceBoundaryLoops(mesh)
+  const addedTris: [number, number, number][] = []
+  const seedVerts = new Set<number>()
+  let filledLoops = 0
+  let untouchedLoops = 0
+
+  for (const loop of postScan.loops) {
+    const isFromBrush = loop.vertices.some((v) => touchedVerts[v] === 1)
+    if (!isFromBrush) {
+      untouchedLoops++
+      continue
+    }
+    const patch = triangulateHoleAndFair(mesh, loop.vertices, loop.directedEdges, true)
+    if (patch.length > 0) {
+      for (let i = 0; i < patch.length; i++) {
+        const [a, b, c] = patch[i]
+        addedTris.push(patch[i])
+        seedVerts.add(a)
+        seedVerts.add(b)
+        seedVerts.add(c)
+      }
+      for (const v of loop.vertices) seedVerts.add(v)
+      filledLoops++
+    }
+  }
+
+  // 4. 局部 Taubin 防縮水平滑（新補面片 ＋ 周圍 1～2 圈接縫頂點）
+  if (addedTris.length > 0) {
+    applyLocalTaubinSmoothing(mesh, addedTris, seedVerts, 2, 6)
   }
 
   let aliveAfter = 0

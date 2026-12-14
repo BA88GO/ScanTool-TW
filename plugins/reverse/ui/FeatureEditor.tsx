@@ -8,6 +8,7 @@ import { useLength } from '../../../src/app/useUnits'
 import { round3 } from '../../../src/core/round'
 import { WORLD_AXES } from '../../../src/core/section/frame'
 import type { Vec3 } from '../../../src/core/types'
+import { useT } from '../../../src/i18n'
 import { useStore } from '../../../src/state/store'
 import { Icon } from '../../../src/ui/icons'
 import { InfoDot } from '../../../src/ui/InfoDot'
@@ -23,6 +24,7 @@ import { chamferRadius, faceAgainstThread, maxThreadOffset, minorDiameter, sizeF
 import { describeEdgeIn, describeFaceIn } from '../core/topo'
 import { DEFAULT_SPLIT_TOLERANCE_MM } from '../state/reDrafts'
 import { DEFAULT_WALL_MM, type FeatureDraft, type FeatureDraftKind, featureDraftReady, filletModeSwitch, historyEditOf, snapDraftOf, snapPlanOf, trimToleranceFor, useReverse } from '../state/reStore'
+import { formatBodyNameZh, formatCadErrorZh, formatCreateFeatureButtonZh, formatFeatureNameZh } from './formatCadErrorZh'
 import { AnalysisRow, BuildSays, ClearPicks, Num, OpFields, PreviewLine, StepFileKey, XyzField } from './featureFields'
 import { fileSize } from './featureReading'
 import { lenBare, lenShort } from './reLength'
@@ -36,6 +38,7 @@ import type { ReactElement } from 'react'
  *  reference, and a number — with the ghost, the map and the grips the
  *  extrude has. */
 export function FeatureEditor() {
+  const { t, lang } = useT()
   const d = useReverse((s) => s.featureDraft)
   const bodies = useReverse((s) => s.bodies)
   const features = useReverse((s) => s.features)
@@ -54,17 +57,43 @@ export function FeatureEditor() {
   const describeEdge = describeEdgeIn(len.units)
   const set = (patch: Partial<FeatureDraft>) => re.getState().setFeatureDraft(patch)
   const ready = featureDraftReady(d)
-  const title: Record<FeatureDraftKind, string> = { network: 'Patch network', import: 'Import STEP', moveBody: 'Move body', offsetBody: 'Offset body', draft: 'Draft', moveFace: 'Move face', deleteFace: 'Delete face', shell: 'Shell', fillet: 'Fillet', chamfer: 'Chamfer', hole: 'Hole', thread: 'Thread', extract: 'Extract', cutPlane: 'Cut by plane', mirror: 'Mirror', boolean: 'Combine bodies', sheet: 'Sheet', split: 'Split', loft: 'Loft', sweep: 'Sweep', thicken: 'Thicken', pattern: 'Pattern', surface: 'Fit surface', trim: 'Trim' }
+  const title: Record<FeatureDraftKind, string> = {
+    network: t('rev.panel.btn.network'),
+    import: t('rev.panel.btn.import'),
+    moveBody: t('rev.panel.btn.moveBody'),
+    offsetBody: t('rev.panel.btn.offsetBody'),
+    draft: t('rev.panel.btn.draft'),
+    moveFace: t('rev.panel.btn.moveFace'),
+    deleteFace: t('rev.panel.btn.deleteFace'),
+    shell: t('rev.panel.btn.shell'),
+    fillet: t('rev.panel.btn.fillet'),
+    chamfer: t('rev.panel.btn.chamfer'),
+    hole: t('rev.panel.btn.hole'),
+    thread: t('rev.panel.btn.thread'),
+    extract: t('rev.panel.btn.extract'),
+    cutPlane: t('rev.panel.btn.cutPlane'),
+    mirror: t('rev.panel.btn.mirror'),
+    boolean: t('rev.editor.kind.boolean'),
+    sheet: t('rev.panel.btn.sheet'),
+    split: t('rev.panel.btn.split'),
+    loft: t('rev.panel.btn.loft'),
+    sweep: t('rev.panel.btn.sweep'),
+    thicken: t('rev.panel.btn.thicken'),
+    pattern: t('rev.panel.btn.pattern'),
+    surface: t('rev.panel.btn.surface'),
+    trim: t('rev.panel.btn.trim'),
+  }
   const sketches = features.filter((f): f is SketchFeature => f.kind === 'sketch')
   const testKind = d.kind === 'cutPlane' ? 'cut-plane' : d.kind === 'moveFace' ? 'move-face' : d.kind === 'deleteFace' ? 'delete-face' : d.kind === 'offsetBody' ? 'offset-body' : d.kind === 'moveBody' ? 'move-body' : d.kind
-  const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = 'Body', testId = `${testKind}-body`) => (
+  const fmtBody = (name: string) => (lang === 'en' ? name : (formatBodyNameZh(name) ?? name))
+  const bodySelect = (value: number | null, onChange: (id: number | null) => void, label = t('rev.editor.targetBody'), testId = `${testKind}-body`) => (
     <label className="field">
       <span>{label}</span>
       <select data-test={testId} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
-        <option value="">Select…</option>
+        <option value="">{t('rev.common.selectPlaceholder')}</option>
         {bodies.map((b) => (
           <option key={b.id} value={b.id}>
-            {b.name}
+            {fmtBody(b.name)}
           </option>
         ))}
       </select>
@@ -376,7 +405,7 @@ export function FeatureEditor() {
             </p>
           )}
           <p className={'hint' + (d.error ? ' warn' : '')} data-test="move-face-reading">
-            {d.error && `⚠ ${d.error}`}
+            {d.error && (lang === 'en' ? d.error : formatCadErrorZh(d.error))}
             {!d.error && d.fitting && (
               <>
                 <span className="spinner" /> Fitting the scan where you clicked…
@@ -1207,32 +1236,55 @@ export function FeatureEditor() {
     }
   }
   const bodyNamed = 'body' in d && d.body !== null ? (bodies.find((b) => b.id === d.body)?.name ?? features.find((f) => f.id === d.body)?.name) : null
+  const bodyNamedDisplay = bodyNamed ? (lang === 'en' ? bodyNamed : formatBodyNameZh(bodyNamed)) : null
   return (
     <div className="draftbox" data-test={`${testKind}-editor`}>
-      <div className="sec-head">{d.featureId !== undefined ? `Edit ${d.name ?? title[d.kind]}` : d.kind === 'import' || d.kind === 'moveBody' ? title[d.kind] : `New ${title[d.kind].toLowerCase()}`}</div>
+      <div className="sec-head">
+        {d.featureId !== undefined
+          ? t('rev.common.editNamed', { name: d.name ? (lang === 'en' ? d.name : formatFeatureNameZh(d.name)) : title[d.kind] })
+          : d.kind === 'import' || d.kind === 'moveBody'
+            ? title[d.kind]
+            : t('rev.editor.newFeature', { kind: lang === 'en' ? title[d.kind].toLowerCase() : title[d.kind] })}
+      </div>
       {d.featureId !== undefined && <NameField value={d.name ?? ''} testId={`${testKind}-name`} onChange={(name) => set({ name })} />}
       <BuildSays featureId={d.featureId} />
       {fields}
       {!planned && !leaning && <PreviewLine preview={ready ? preview : { status: 'idle' }} testPrefix={testKind} />}
       {!planned && !leaning && <AnalysisRow testPrefix={testKind} />}
-      <button className="primary block" data-test={`${testKind}-create`} disabled={!ready} title="Enter does the same" onClick={() => re.getState().commitFeature()}>
+      <button className="primary block" data-test={`${testKind}-create`} disabled={!ready} title={t('rev.editor.enterConfirms')} onClick={() => re.getState().commitFeature()}>
         {d.featureId !== undefined
-          ? 'Save changes'
+          ? t('rev.common.saveChanges')
           : planned
             ? d.kind === 'moveFace' && d.faces.length > 1
-              ? 'Move the faces'
-              : 'Move the face'
+              ? t('rev.editor.moveSelectedFaces')
+              : t('rev.editor.moveFace')
             : d.kind === 'import'
-              ? 'Import'
+              ? t('rev.editor.import')
               : d.kind === 'moveBody'
-                ? `${d.copy ? 'Copy' : 'Move'} the ${d.bodies.length > 1 ? 'bodies' : 'body'}`
+                ? d.copy
+                  ? d.bodies.length > 1
+                    ? t('rev.editor.copyBodies')
+                    : t('rev.editor.copyBody')
+                  : d.bodies.length > 1
+                    ? t('rev.editor.moveBodies')
+                    : t('rev.editor.moveBody')
                 : d.kind === 'deleteFace'
-                  ? `Delete the ${d.faces.length === 1 ? 'face' : 'faces'}${bodyNamed ? ` of ${bodyNamed}` : ''}`
-                  : `Create ${title[d.kind].toLowerCase()}${bodyNamed ? ` on ${bodyNamed}` : ''}`}
+                  ? bodyNamedDisplay
+                    ? d.faces.length === 1
+                      ? t('rev.editor.deleteFaceOn', { body: bodyNamedDisplay })
+                      : t('rev.editor.deleteFacesOn', { body: bodyNamedDisplay })
+                    : d.faces.length === 1
+                      ? t('rev.editor.deleteFace')
+                      : t('rev.editor.deleteFaces')
+                  : lang === 'en'
+                    ? bodyNamedDisplay
+                      ? t('rev.editor.createOnBody', { kind: title[d.kind].toLowerCase(), body: bodyNamedDisplay })
+                      : t('rev.editor.create', { kind: title[d.kind].toLowerCase() })
+                    : formatCreateFeatureButtonZh(d.kind, title[d.kind], bodyNamed)}
       </button>
       <div className="toolrow">
         <button data-test={`${testKind}-cancel`} onClick={() => re.getState().cancelFeature()}>
-          Cancel
+          {t('rev.common.cancel')}
         </button>
       </div>
     </div>

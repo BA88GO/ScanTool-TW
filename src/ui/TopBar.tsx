@@ -22,14 +22,17 @@ import { PROJECT_ACCEPT, PROJECT_EXTENSION, projectStem } from '../core/project/
 import { holdsProject, isProjectFile } from '../app/useProject'
 import { APP_VERSION } from '../version'
 import type { RecoveryStatus } from '../app/useRecovery'
-import { MAINTAINER_SUPPORT_URL, REPO_GITHUB_URL } from './brandLinks'
+import { getSupportUrl, REPO_GITHUB_URL } from './brandLinks'
+import { getDefaultTitle, t as tStatic, useI18n, useT, type Lang } from '../i18n'
 
 const GITHUB_URL = REPO_GITHUB_URL
 
 /** What the GitHub key links to: the whole app, or — with plugins in use,
  *  which are not published there — the app without them. */
-const sourceTitle = () =>
-  plugins().length > 0 ? 'ScanTool-TW 開源核心原始碼（GitHub / AGPL-3.0-only）' : 'ScanTool-TW 開源原始碼（GitHub / AGPL-3.0-only）'
+const sourceTitle = (lang: Lang) =>
+  plugins().length > 0
+    ? tStatic('coord.top.sourceTitleCore', undefined, lang)
+    : tStatic('coord.top.sourceTitle', undefined, lang)
 
 const CORE_TABS: { id: Workspace; icon: IconName; label: string; title: string }[] = [
   { id: 'elements', icon: 'wsMeasure', label: '3D Measure', title: 'Fit spheres, cylinders and planes, and measure between them' },
@@ -50,23 +53,17 @@ const workspaceTabs = (noviceMode: boolean) => {
   return [...before, ...core, ...after]
 }
 
-/** 未命名專案時的預設網頁標題 */
-const APP_TITLE = 'ScanTool-TW'
-
-/** The project's name, typed in place — what Save Project saves it under,
- *  every export is named on and the browser tab reads. Unnamed, those go by
- *  the scan's name, or the image's. Enter or leaving the field takes what
- *  was typed; Escape puts it back. */
 function ProjectName() {
   const name = useStore((s) => s.projectName)
   const fileName = useStore((s) => s.fileName)
   const imageName = useFlat((s) => s.imageName)
+  const lang = useI18n((s) => s.lang)
   /** The text while it is being typed, or null. */
   const [typed, setTyped] = useState<string | null>(null)
   const dropped = useRef(false)
   useEffect(() => {
-    document.title = name ? `${name} — ScanTool-TW` : APP_TITLE
-  }, [name])
+    document.title = name ? `${name} — ScanTool-TW` : getDefaultTitle(lang)
+  }, [name, lang])
   const shown = typed ?? name ?? ''
   const fallback = projectStem(null, fileName, imageName)
   const placeholder = 'Untitled project'
@@ -194,7 +191,6 @@ export function TopBar({
   const triangleCount = useStore((s) => s.triangleCount)
   const vertexCount = useStore((s) => s.vertexCount)
   const busy = useStore((s) => s.busy)
-  const openImprint = useStore((s) => s.openImprint)
   const workspace = useShell((s) => s.workspace)
   const setWorkspace = useShell((s) => s.setWorkspace)
   const picking = useDeviation((s) => s.picking)
@@ -204,6 +200,9 @@ export function TopBar({
   const agentLink = usePrefs((s) => s.agentLink)
   const noviceMode = usePrefs((s) => s.noviceMode)
   const setNoviceMode = usePrefs((s) => s.setNoviceMode)
+  const projectName = useStore((s) => s.projectName)
+  const { lang, t } = useT()
+  const toggleLang = useI18n((s) => s.toggleLang)
   const agent = useAgentLink()
   const openRef = useRef<HTMLInputElement>(null)
   const barRef = useRef<HTMLElement>(null)
@@ -234,22 +233,18 @@ export function TopBar({
     if (openRef.current) openRef.current.value = ''
   }
 
-  const handlePrimaryCta = () => {
-    if (fileName) {
-      if (noviceMode) {
-        window.dispatchEvent(new CustomEvent('scantool:wizard-jump', { detail: 4 }))
-      } else {
-        onSaveProject()
-      }
-      return
-    }
-    openImprint(true)
-  }
-
   return (
     <header className="top" ref={barRef}>
       {/* 左側：品牌名稱、專案檔名、復原／重做 */}
       <div className="brand" title={`ScanTool-TW v${APP_VERSION}`}>
+        <img
+          src="/favicon.svg?v=2"
+          alt=""
+          aria-hidden="true"
+          width={20}
+          height={20}
+          style={{ width: 20, height: 20, display: 'block', flex: 'none', alignSelf: 'center' }}
+        />
         <b>ScanTool-TW</b>
         <span>
           <i className="ver" data-test="app-version">
@@ -269,22 +264,22 @@ export function TopBar({
         </div>
       )}
       <div className="grow" />
-      {/* 中間：精簡雙階段模式文字切換（前處理精靈 / 進階後處理）與進階工作區分頁 */}
+      {/* 中間：精簡雙階段模式文字切換（前處理精靈 / 精密量測）與進階工作區分頁 */}
       <div className="top-center">
-        <div className="stage-switch" role="group" aria-label="作業模式切換" data-test="stage-mode-switch">
+        <div className="stage-switch" role="group" aria-label={t('coord.top.stageModeAria')} data-test="stage-mode-switch" data-zh-skip>
           <button
             type="button"
             className={noviceMode ? 'on' : undefined}
             aria-pressed={noviceMode}
             data-test="stage-mode-wizard"
             disabled={picking}
-            title="四步驟快速完成降面、擺正、多層剖面與貼合曲面匯出"
+            title={t('coord.top.wizardTitle')}
             onClick={() => {
               setNoviceMode(true)
               if (workspace !== 'elements') setWorkspace('elements')
             }}
           >
-            前處理精靈
+            {t('coord.top.wizard')}
           </button>
           <button
             type="button"
@@ -292,10 +287,10 @@ export function TopBar({
             aria-pressed={!noviceMode}
             data-test="stage-mode-advanced"
             disabled={picking}
-            title="切換至完整網格修復、3D 量測與偏差檢測工具"
+            title={t('coord.top.measureTitle')}
             onClick={() => setNoviceMode(false)}
           >
-            進階後處理
+            {t('coord.top.measure')}
           </button>
         </div>
         {!noviceMode && (
@@ -337,7 +332,9 @@ export function TopBar({
       <span
         className="project-save-status"
         data-test="project-save-status"
-        title={`${recovery.status || 'Checkpoints are stored only in this browser.'} Checkpoints and project files include completed work; finish active drawings before leaving. Save Project downloads a portable copy.`}
+        title={t('coord.top.saveStatusTitle', {
+          status: recovery.status || t('coord.top.saveStatusDefault'),
+        })}
       >
         {recovery.dirty ? 'Unsaved changes' : 'No unsaved changes'}
         {recovery.status && <small role="status">{recovery.status}</small>}
@@ -356,7 +353,7 @@ export function TopBar({
         data-test="new-project"
         onClick={onNewProject}
         disabled={busy}
-        title="Start a new project: the scan, the reference and the image closed, every measurement and every workspace's work let go, the name taken off — after asking, when there are changes not saved"
+        title={t('coord.top.newProjectTitle')}
       >
         <Icon name="newProject" size={15} />
         <span className="btxt">New<span className="ptxt"> Project</span></span>
@@ -366,7 +363,7 @@ export function TopBar({
         data-test="save-project"
         onClick={onSaveProject}
         disabled={busy || !savable}
-        title={`Save the scan, the reference, the image and every measurement as one .${PROJECT_EXTENSION} file`}
+        title={t('coord.top.saveProjectTitle', { ext: PROJECT_EXTENSION })}
       >
         <Icon name="save" size={15} />
         <span className="btxt">Save<span className="ptxt"> Project</span></span>
@@ -376,18 +373,30 @@ export function TopBar({
         data-test="load-project"
         onClick={() => openRef.current?.click()}
         disabled={busy}
-        title={`Open a .${PROJECT_EXTENSION} project — or a plain scan or image to start fresh`}
+        title={t('coord.top.loadProjectTitle')}
       >
         <Icon name="load" size={15} />
         <span className="btxt">Load<span className="ptxt"> Project</span></span>
       </button>
       <button
         type="button"
+        className="ghost lang-toggle"
+        data-test="lang-toggle"
+        data-zh-skip
+        onClick={() => toggleLang(projectName)}
+        title={t('coord.top.langToggleTitle')}
+        aria-label={t('coord.top.langToggleTitle')}
+      >
+        {t('coord.top.langToggleLabel')}
+      </button>
+      <button
+        type="button"
         className="ghost withicon theme-toggle"
         data-test="theme-toggle"
+        data-zh-skip
         onClick={() => setUiTheme(dark ? 'light' : 'dark')}
-        title={dark ? '目前為深色模式，點擊切換至淺色模式' : '目前為淺色模式，點擊切換至深色模式'}
-        aria-label={dark ? '切換至淺色模式' : '切換至深色模式'}
+        title={dark ? t('coord.top.themeDarkTitle') : t('coord.top.themeLightTitle')}
+        aria-label={dark ? t('coord.top.themeToLightAria') : t('coord.top.themeToDarkAria')}
       >
         {dark ? (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -399,55 +408,46 @@ export function TopBar({
             <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
           </svg>
         )}
-        <span className="btxt">{dark ? '深色' : '淺色'}</span>
+        <span className="btxt">{dark ? t('coord.top.themeDark') : t('coord.top.themeLight')}</span>
       </button>
       <button
         className="ghost withicon"
         data-test="open-settings"
         onClick={() => openSettings(true)}
-        title="Interface theme, colour mode, mouse controls, line widths and guided hints"
+        title={t('coord.top.settingsTitle')}
       >
         <Icon name="settings" size={15} />
         <span className="btxt">Settings</span>
       </button>
       <a
         className="support-btn"
-        href={MAINTAINER_SUPPORT_URL}
+        href={getSupportUrl(lang)}
         target="_blank"
         rel="noopener noreferrer"
         data-test="support-link"
-        title="隨喜請老爸喝杯咖啡，支持持續開發更多製造業實用小工具"
-        aria-label="贊助開發"
+        data-zh-skip
+        title={t('coord.top.supportTitle')}
+        aria-label={t('coord.top.supportLabel')}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M2.5 5.5h8.5v4.25a3.25 3.25 0 0 1-3.25 3.25h-2A3.25 3.25 0 0 1 2.5 9.75V5.5Z" />
           <path d="M11 6.5h1.5a1.75 1.75 0 0 1 0 3.5H11" />
           <path d="M4.5 2.5v1.2M7 2.5v1.2M9.5 2.5v1.2" />
         </svg>
-        <span className="btxt">贊助開發</span>
+        <span>{t('coord.top.supportLabel')}</span>
       </a>
       <a
         className="iconbtn"
         href={GITHUB_URL}
         target="_blank"
         rel="noopener noreferrer"
-        title={sourceTitle()}
-        aria-label={sourceTitle()}
+        title={sourceTitle(lang)}
+        aria-label={sourceTitle(lang)}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
         </svg>
       </a>
-      <button
-        type="button"
-        className="shapr-cta-btn"
-        data-test="topbar-cta"
-        disabled={busy}
-        onClick={handlePrimaryCta}
-        title={fileName ? (noviceMode ? '前往步驟 4 打包匯出（STL / DXF / IGES）' : '儲存專案檔') : '關於 ScanTool-TW 與開源授權'}
-      >
-        {fileName ? '匯出' : '關於'}
-      </button>
     </header>
   )
 }

@@ -10,6 +10,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js'
 import { spreadLabels } from './labelSpread'
+import { LabelDragManager } from './labelDrag'
 import type { LinkedView } from './cameraLink'
 import { FrameLoop } from './frameLoop'
 import type { ControlScheme } from './navSchemes'
@@ -146,6 +147,16 @@ export interface OrthoViewportOptions {
    *  — invalidate, or the owner's requestHover — or it is not looked at
    *  until something else does. */
   onTick?: () => void
+  /** Optional custom render pass (e.g. scissor split-view comparison). Return
+   *  true when the scene was rendered; return false to fall back to the
+   *  default single renderer.render(scene, camera) pass. */
+  onRender?: (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+  ) => boolean
   /** Runs after the scene render, before the labels — a corner gizmo drawn
    *  into the same canvas goes here. */
   onAfterRender?: (width: number, height: number) => void
@@ -189,6 +200,7 @@ export function perspectiveFrom(ortho: THREE.OrthographicCamera, target: THREE.V
 export class OrthoViewport {
   readonly renderer: THREE.WebGLRenderer
   readonly labelRenderer: CSS2DRenderer
+  private labelDrag: LabelDragManager
   readonly scene = new THREE.Scene()
   /** The camera the view is held and navigated with. In perspective it is
    *  still the one turned, panned and zoomed; the view is drawn and picked
@@ -316,6 +328,9 @@ export class OrthoViewport {
     labelDom.style.left = '0'
     labelDom.style.pointerEvents = 'none'
     this.container.appendChild(labelDom)
+    this.labelDrag = new LabelDragManager(this.container, labelDom, () => {
+      spreadLabels(this.labelRenderer.domElement)
+    })
 
     // Parallel projection: metrology views should not foreshorten, and equal
     // features must read the same size wherever they sit in the frame.
@@ -474,10 +489,13 @@ export class OrthoViewport {
     this.keyLight.target.position.copy(this.controls.target)
     this.renderer.setViewport(0, 0, w, h)
     const view = this.view
-    this.renderer.render(this.scene, view)
+    if (!this.opts.onRender?.(this.renderer, this.scene, view, w, h)) {
+      this.renderer.render(this.scene, view)
+    }
     this.opts.onAfterRender?.(w, h)
     this.labelRenderer.render(this.scene, view)
     spreadLabels(this.labelRenderer.domElement)
+    this.labelDrag.sync()
     return true
   }
 
@@ -948,6 +966,30 @@ export class OrthoViewport {
    * is a viewport laid over this one. The canvas is back at its own size
    * before the picture is encoded: the bitmap is copied as toBlob is called.
    */
+  /** Synchronously render one fresh frame (WebGL + gizmo + CSS2D labels)
+   *  at the viewport's current canvas size, for snapshot compositing. */
+  renderNow(): void {
+    if (this.flight) {
+      this.flight.start = -Infinity
+      this.stepFlight()
+    }
+    this.nav.updateClipPlanes()
+    this.controls.update()
+    const { w, h } = this.size
+    this.keyLight.position.copy(this.camera.position)
+    this.keyLight.target.position.copy(this.controls.target)
+    this.renderer.setViewport(0, 0, w, h)
+    const view = this.view
+    if (!this.opts.onRender?.(this.renderer, this.scene, view, w, h)) {
+      this.renderer.render(this.scene, view)
+    }
+    this.opts.onAfterRender?.(w, h)
+    this.labelRenderer.render(this.scene, view)
+    spreadLabels(this.labelRenderer.domElement)
+    this.labelDrag.sync()
+    this.needsRender = false
+  }
+
   capture(width: number, height: number): Promise<Blob> {
     const canvas = this.renderer.domElement
     const ratio = this.renderer.getPixelRatio()
@@ -979,7 +1021,10 @@ export class OrthoViewport {
     this.keyLight.intensity = key * PICTURE_KEY_SHARE
     this.ambientLight.intensity = fill + PICTURE_FILL_MORE
     this.renderer.setViewport(0, 0, width, height)
-    this.renderer.render(this.scene, this.view)
+    const view = this.view
+    if (!this.opts.onRender?.(this.renderer, this.scene, view, width, height)) {
+      this.renderer.render(this.scene, view)
+    }
     this.opts.onAfterRender?.(width, height)
     const blob = new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The view could not be encoded as a PNG.'))), 'image/png'),
@@ -1032,6 +1077,7 @@ export class OrthoViewport {
     // button — and React, having not been told, would never put it back. Which
     // is exactly what happens on every mount under StrictMode, where the first
     // effect is torn down again immediately.
+    this.labelDrag.dispose()
     this.renderer.domElement.remove()
     this.labelRenderer.domElement.remove()
   }

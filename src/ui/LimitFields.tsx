@@ -5,10 +5,11 @@
 // minus side left blank for a symmetric one. A limit on a length is held in
 // millimetres and typed in the display units.
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { bandFollows, editBand, type DimensionFamily, type DimensionUnit, type Limit } from '../core/dimensions'
 import { InfoDot } from './InfoDot'
 import { useFieldUnits } from './NumberField'
+import { useT } from '../i18n'
 
 /** A number that may be left out: empty commits undefined. Committed on
  *  blur or Enter like NumberField, so a half-typed "0." never judges a
@@ -80,13 +81,19 @@ export function LimitFields({
   family,
   unit,
   limit,
+  open,
+  onToggleOpen,
   onChange,
 }: {
   family: DimensionFamily
   unit: DimensionUnit
   limit: Limit | undefined
+  open?: boolean
+  onToggleOpen?: (open: boolean) => void
   onChange: (limit: Limit | undefined) => void
 }) {
+  const { t } = useT()
+  const [localOpen, setLocalOpen] = useState(false)
   const step = unit === '°' ? 0.01 : 0.001
   // A limit in millimetres is a length; one in degrees keeps its unit.
   const kind = unit === 'mm' ? ('length' as const) : undefined
@@ -121,27 +128,52 @@ export function LimitFields({
     )
   }
   const band = limit?.kind === 'band' ? limit : undefined
+  const isOpen = (open ?? localOpen) || Boolean(band)
+  const toggleOpen = () => {
+    const next = !isOpen
+    if (onToggleOpen) onToggleOpen(next)
+    else setLocalOpen(next)
+  }
   const set = (patch: Parameters<typeof editBand>[1]) => onChange(editBand(band, patch))
+  if (!isOpen) {
+    return (
+      <button
+        type="button"
+        className="limit-toggle"
+        data-test="dim-limit-toggle"
+        onClick={toggleOpen}
+      >
+        <span>{t('ui.limit.openToggle')}</span>
+      </button>
+    )
+  }
   return (
-    <>
+    <div className="limit-section">
+      <button
+        type="button"
+        className="limit-toggle is-open"
+        data-test="dim-limit-toggle"
+        onClick={toggleOpen}
+        disabled={Boolean(band)}
+        title={band ? t('ui.limit.closeDisabledTitle') : t('ui.limit.closeTitle')}
+      >
+        <span>{t('ui.limit.closeToggle')}</span>
+      </button>
       <label className="field">
         <span>
-          Nominal
-          <InfoDot title="Nominal and tolerance">
+          {t('ui.limit.nominalLabel')}
+          <InfoDot title={t('ui.limit.nominalInfoTitle')}>
             <p>
-              What the drawing says the value should be, and how far either side of it is still
-              good. Leave the nominal empty to read the value without judging it; leave − empty for
-              a symmetric tolerance.
+              {t('ui.limit.nominalInfo1')}
             </p>
             <p>
-              With a nominal the row and the pin show the deviation from it, and turn red when it is
-              outside the tolerance. The copied summary says PASS or FAIL.
+              {t('ui.limit.nominalInfo2')}
             </p>
           </InfoDot>
         </span>
         <OptionalNumber
           value={band?.nominal}
-          placeholder="none"
+          placeholder={t('ui.limit.nominalPlaceholder')}
           step={step}
           min={-Infinity}
           kind={kind}
@@ -152,7 +184,7 @@ export function LimitFields({
       </label>
       {band && (
         <label className="field">
-          <span>Tolerance</span>
+          <span>{t('ui.limit.toleranceLabel')}</span>
           <span className="tolpair">
             <b>+</b>
             <OptionalNumber
@@ -179,6 +211,6 @@ export function LimitFields({
           </span>
         </label>
       )}
-    </>
+    </div>
   )
 }

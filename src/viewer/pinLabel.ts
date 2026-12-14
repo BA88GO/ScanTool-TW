@@ -6,6 +6,7 @@
 import type { FitData } from '../core/types'
 import { fmtLen, type DisplayUnits } from '../core/units'
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
+import { formatDimensionNoteZh, localizeMeasureName } from '../ui/measureZhTw'
 
 /** What a measurement's pin says beyond its value: small lines under it —
  *  the elements a tolerance is about, the limit and how the value stands to
@@ -13,6 +14,9 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 export interface PinVerdict {
   notes?: string[]
   over?: boolean
+  pass?: boolean
+  badge?: { text: string; pass: boolean }
+  compactSub?: string
 }
 
 /** A pin in the 3D view: what it marks on top, the measured value under it, so
@@ -32,27 +36,54 @@ export function pinLabel(
   verdict?: PinVerdict,
 ): CSS2DObject {
   const div = document.createElement('div')
-  div.className = `viewport-label ${kind}`
+  const draggable = kind.split(/\s+/).includes('distance-label')
+  div.className = draggable ? `viewport-label ${kind} draggable-label` : `viewport-label ${kind}`
+  if (draggable) {
+    div.dataset.dragKey = `pin:${kind}:${title}`
+  }
   if (verdict?.over) div.classList.add('over')
+  else if (verdict?.pass) div.classList.add('pass')
+
   const t = document.createElement('div')
   t.className = 'label-title'
-  t.textContent = title
+  t.textContent = localizeMeasureName(title)
   if (tint) {
     t.classList.add('tinted')
     t.style.setProperty('--tint', tint)
   }
-  div.append(t)
+
+  if (verdict?.badge) {
+    const head = document.createElement('div')
+    head.className = 'label-head'
+    head.append(t)
+    const badge = document.createElement('span')
+    badge.className = `tol-badge ${verdict.badge.pass ? 'is-pass' : 'is-fail'}`
+    badge.textContent = verdict.badge.text
+    head.append(badge)
+    div.append(head)
+  } else {
+    div.append(t)
+  }
+
   if (value) {
     const v = document.createElement('div')
     v.className = 'label-value'
     v.textContent = value
     div.append(v)
   }
-  for (const note of verdict?.notes ?? []) {
-    const n = document.createElement('div')
-    n.className = 'label-note'
-    n.textContent = note
-    div.append(n)
+
+  if (verdict?.compactSub) {
+    const sub = document.createElement('div')
+    sub.className = 'label-sub'
+    sub.textContent = verdict.compactSub
+    div.append(sub)
+  } else {
+    for (const note of verdict?.notes ?? []) {
+      const n = document.createElement('div')
+      n.className = 'label-note'
+      n.textContent = formatDimensionNoteZh(localizeMeasureName(note))
+      div.append(n)
+    }
   }
   return new CSS2DObject(div)
 }

@@ -7,6 +7,7 @@
 // and the numbers in the box follow the grips as the grips follow them.
 
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { useT } from '../../../src/i18n'
 import { bodyMaker, dependentsOf, type Feature, type PlaneRef, type SketchFeature } from '../core/features'
 import { describePlaneRef } from '../core/resolve'
 import { worldPlaneName, type WorldAxis } from '../../../src/core/section/frame'
@@ -26,7 +27,7 @@ import { ModelSlot } from '../../../src/ui/ModelSlot'
 import { SketchEditor } from './SketchEditor'
 import { ParameterList } from './ParameterList'
 import { drivenBy, featureExpressionErrors } from '../core/parameters'
-import { ContextChips, SKETCH_STARTED } from './ContextChips'
+import { ContextChips, sketchStartedText } from './ContextChips'
 import { BodyList } from './BodyList'
 import { bodiesOfPick } from '../core/bodyFolders'
 import { ThreadIcon } from './ThreadIcon'
@@ -44,6 +45,7 @@ import { RevolveEditor } from './RevolveEditor'
 import { FeatureEditor } from './FeatureEditor'
 import { NoteList } from './NoteList'
 import { fittedOf, useFitMarks } from '../app/reFitMarks'
+import { formatBodyNameZh, formatCadErrorZh, formatFeatureNameZh, formatPlaneLabelZh } from './formatCadErrorZh'
 
 /** The coordinate planes' rows in the body list, in CAD's order: XY, XZ, YZ. */
 const PLANE_ROWS: readonly WorldAxis[] = ['z', 'y', 'x']
@@ -56,35 +58,91 @@ function exprNote(f: Feature): string {
   return exprs.length > 0 ? ` · ${exprs.map(([slot, e]) => `${slot} = ${e}`).join(', ')}` : ''
 }
 
+const MESH_RES_LABEL_KEYS: Record<(typeof MESH_RESOLUTIONS)[number]['id'], string> = {
+  draft: 'rev.panel.meshRes.draft',
+  normal: 'rev.panel.meshRes.normal',
+  fine: 'rev.panel.meshRes.fine',
+  finest: 'rev.panel.meshRes.finest',
+}
+
 /** Export mesh, and how finely: the visible solid bodies as an STL or a
  *  3MF for a printer — which meshes a STEP to its own tolerance — at one of
  *  the named resolutions (core/meshResolution), the one chosen kept. */
 function MeshExportRow({ disabled, onExport }: { disabled: boolean; onExport: (format: MeshFormat) => void }) {
+  const { t } = useT()
   const chosen = useRePrefs((s) => s.meshResolution)
   const len = useLength()
   return (
     <div data-test="export-body-mesh-row">
-      <ExportMeshButton testId="export-body-mesh" block disabled={disabled} title="Write the visible solid bodies as an STL or a 3MF, meshed as finely as the resolution below says — what a slicer prints as it is" onExport={onExport} />
-      <div className="moderow" role="radiogroup" aria-label="Mesh resolution" data-test="export-mesh-resolution" title="How finely Export mesh meshes the bodies">
-        {MESH_RESOLUTIONS.map((r) => (
-          <button
-            key={r.id}
-            role="radio"
-            aria-checked={chosen === r.id}
-            className={chosen === r.id ? 'on' : undefined}
-            data-test={`export-mesh-${r.id}`}
-            title={`${r.label}: no triangle further than ${len.fmt(r.chord, 3)} off a curved face, none turning more than ${Math.round(r.angleDeg * 10) / 10}° round it — finer is larger`}
-            onClick={() => useRePrefs.getState().setMeshResolution(r.id)}
-          >
-            {r.label}
-          </button>
-        ))}
+      <ExportMeshButton testId="export-body-mesh" block disabled={disabled} title={t('rev.panel.exportMeshTitle')} onExport={onExport} />
+      <div className="moderow" role="radiogroup" aria-label={t('rev.panel.meshResAria')} data-test="export-mesh-resolution" title={t('rev.panel.meshResTitle')}>
+        {MESH_RESOLUTIONS.map((r) => {
+          const label = t(MESH_RES_LABEL_KEYS[r.id])
+          return (
+            <button
+              key={r.id}
+              role="radio"
+              aria-checked={chosen === r.id}
+              className={chosen === r.id ? 'on' : undefined}
+              data-test={`export-mesh-${r.id}`}
+              title={t('rev.panel.meshResItemTitle', { label, chord: len.fmt(r.chord, 3), angle: Math.round(r.angleDeg * 10) / 10 })}
+              onClick={() => useRePrefs.getState().setMeshResolution(r.id)}
+            >
+              {label}
+            </button>
+          )
+        })}
       </div>
     </div>
   )
 }
 
+const PANEL_COLLAPSED_KEY = 'scantool.reverse.panelCollapsed'
+
+// 3D feature tools that require picking parameters in the left panel (e.g.
+// Loft profiles, Sweep path, Boolean bodies, Mirror plane, Pattern params,
+// Hole/Thread specs, Surface/Network/Trim controls). Direct 3D-manipulator
+// tools (Extrude, Revolve, Fillet, Chamfer, Shell, Draft, Move face, Move
+// body, Delete face) respect a collapsed panel so full-screen modeling stays
+// uninterrupted.
+const PANEL_REQUIRED_FEATURE_KINDS = new Set<FeatureDraft['kind']>([
+  'loft',
+  'sweep',
+  'boolean',
+  'split',
+  'mirror',
+  'pattern',
+  'cutPlane',
+  'hole',
+  'thread',
+  'extract',
+  'sheet',
+  'surface',
+  'network',
+  'trim',
+  'thicken',
+  'offsetBody',
+  'import',
+])
+
 export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare, chainsOf }: { onOpenScan: (file: File) => void; onExportStep: () => void; onExportMesh: (format: MeshFormat) => void; onCompare: () => void; chainsOf: () => SketchChains | null }) {
+  const { t, lang } = useT()
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PANEL_COLLAPSED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [idleTab, setIdleTab] = useState<'tools' | 'tree'>('tools')
+  const toggleCollapsed = (next: boolean) => {
+    setCollapsed(next)
+    try {
+      localStorage.setItem(PANEL_COLLAPSED_KEY, next ? '1' : '0')
+    } catch {
+      // Ignore storage failures in private browsing.
+    }
+  }
   const fileName = useStore((s) => s.fileName)
   const triangleCount = useStore((s) => s.triangleCount)
   const busy = useStore((s) => s.busy)
@@ -119,22 +177,43 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
   // The box opens above the list, where a row edited from the bottom of a
   // long list cannot see it: the panel scrolls up to it.
   const editorRef = useRef<HTMLDivElement | null>(null)
+  // Respect collapsed panel state for 2D Sketch Mode and direct 3D manipulator
+  // tools (Extrude, Revolve, Fillet, Chamfer, Shell, Draft, Move face/body);
+  // only auto-expand for features that require selecting parameters in the panel.
+  const panelRequiredEditorOpen = Boolean(featureDraft && PANEL_REQUIRED_FEATURE_KINDS.has(featureDraft.kind))
+  const prevPanelRequiredEditorOpen = useRef(panelRequiredEditorOpen)
+  useEffect(() => {
+    if (!prevPanelRequiredEditorOpen.current && panelRequiredEditorOpen && collapsed) {
+      setCollapsed(false)
+    }
+    prevPanelRequiredEditorOpen.current = panelRequiredEditorOpen
+  }, [panelRequiredEditorOpen, collapsed])
   useEffect(() => {
     if (editorOpen) editorRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   }, [editorOpen])
-  const names = (id: number) => features.find((f) => f.id === id)?.name ?? `feature ${id}`
+  const fmtFeature = (name: string) => (lang === 'en' ? name : formatFeatureNameZh(name))
+  const fmtBody = (name: string) => (lang === 'en' ? name : (formatBodyNameZh(name) ?? name))
+  const fmtPlane = (name: string) => (lang === 'en' ? name : formatPlaneLabelZh(name))
+  const fmtErr = (msg: string) => (lang === 'en' ? msg : formatCadErrorZh(msg))
+  const names = (id: number) => {
+    const raw = features.find((f) => f.id === id)?.name
+    return raw ? fmtFeature(raw) : t('rev.playback.featureFallback', { id })
+  }
   /** A body by the id of the feature that made it — its name in the body
    *  list (Solid 1, Shell 2), or the feature's while it is not built. */
-  const bodyNames = (id: number) => bodies.find((b) => b.id === id)?.name ?? names(id)
+  const bodyNames = (id: number) => {
+    const raw = bodies.find((b) => b.id === id)?.name
+    return raw ? fmtBody(raw) : names(id)
+  }
   /** What a solid feature did with its solid, as its row says it: the
    *  bodies it joined or cut, by name, as the last build found them — or
    *  that it is a body of its own. */
   const resultText = (f: { id: number; op: 'new' | 'join' | 'cut'; target?: number }, r: FeatureResult | undefined) => {
-    if (f.op === 'new') return 'New body'
-    if (f.target !== undefined) return `${f.op === 'join' ? 'Joins' : 'Cuts'} ${bodyNames(f.target)}`
+    if (f.op === 'new') return t('rev.fields.opNew')
+    if (f.target !== undefined) return f.op === 'join' ? t('rev.panel.joinsTarget', { target: bodyNames(f.target) }) : t('rev.panel.cutsTarget', { target: bodyNames(f.target) })
     const met = [...new Set((r?.bodies ?? []).filter((id) => bodyMaker(id) !== f.id))]
-    if (f.op === 'join') return met.length > 0 ? `Joins ${met.map(bodyNames).join(', ')}` : 'Join · touches no body, a body of its own'
-    return met.length > 0 ? `Cuts ${met.map(bodyNames).join(', ')}` : 'Cut'
+    if (f.op === 'join') return met.length > 0 ? t('rev.panel.joinsTarget', { target: met.map(bodyNames).join(t('rev.chips.nameSep')) }) : t('rev.panel.joinTouchesNone')
+    return met.length > 0 ? t('rev.panel.cutsTarget', { target: met.map(bodyNames).join(t('rev.chips.nameSep')) }) : t('rev.fields.opCut')
   }
   /** The shell's wall from the Thickness map's reading of the part, when
    *  one was measured: its mean, to the twentieth of a millimetre — or, in
@@ -196,7 +275,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
       className={'rollbar' + (rollDrag !== null ? ' dragging' : '') + (barLocked ? ' off' : '')}
       data-test="rollback-bar"
       data-at={features.length}
-      title={playback ? 'The playback moves the rollback bar — stop it to move the bar by hand' : editorOpen ? 'Finish what is open first' : 'The rollback bar — drag it up to set the features below it aside and add one earlier in the history; drag it down, or press To end, to build them again'}
+      title={playback ? t('rev.panel.rollbackPlayingTitle') : editorOpen ? t('rev.common.finishOpenFirst') : t('rev.panel.rollbackTitle')}
       onPointerDown={(e) => {
         if (barLocked || e.button !== 0) return
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -215,8 +294,8 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
     >
       <span className="grip" />
       {rolledBack.length > 0 && rollDrag === null && !playback && (
-        <button data-test="rollback-end" disabled={editorOpen} title="Move the rollback bar to the end of the list: every feature is built again" onPointerDown={(e) => e.stopPropagation()} onClick={() => re.getState().rollTo(null)}>
-          To end
+        <button data-test="rollback-end" disabled={editorOpen} title={t('rev.panel.rollbackEndTitle')} onPointerDown={(e) => e.stopPropagation()} onClick={() => re.getState().rollTo(null)}>
+          {t('rev.panel.rollbackEnd')}
         </button>
       )}
     </div>
@@ -234,185 +313,257 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
 
   const startSketchOn = (ref: PlaneRef) => {
     const store = useStore.getState()
-    if (!re.getState().startSketchOn(ref)) store.setError('That plane is not available any more.')
-    else store.setStatus(SKETCH_STARTED)
+    if (!re.getState().startSketchOn(ref)) store.setError(t('rev.chips.planeUnavailable'))
+    else store.setStatus(sketchStartedText())
   }
 
   // A right click on a feature's row: suppress it, or its kind.
   const featureMenu = useFeatureMenu(featureListRef, editorOpen)
+  const totalFeatures = features.length + rolledBack.length
+  const showTools = !editorOpen && idleTab === 'tools'
+  const showTree = editorOpen || idleTab === 'tree'
+
+  if (collapsed) {
+    return (
+      <>
+        <aside className="panel re-panel-collapsed" data-test="reverse-panel-collapsed">
+          <button
+            type="button"
+            className="re-panel-expand-btn"
+            data-test="reverse-panel-expand"
+            title={t('rev.panel.expandTitle')}
+            aria-label={t('rev.panel.expandTitle')}
+            onClick={() => toggleCollapsed(false)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+              <path d="M6 2.5v11" />
+              <path d="M9.2 6 11.4 8 9.2 10" />
+            </svg>
+            <span>{t('rev.panel.expand')}</span>
+          </button>
+        </aside>
+        <ContextChips />
+      </>
+    )
+  }
 
   return (
-    <aside className="panel">
+    <aside className="panel re-panel" data-test="reverse-panel">
       <div className="group">
-        <div className="sec-head">
-          Model
-          <InfoDot title="Reverse engineering">
-            <p>
-              Turn the scan into a <b>solid body</b> CAD opens as one: sketch on a section, a fitted
-              plane or a coordinate plane, extrude or revolve the sketch's regions, and export the
-              bodies as STEP.
-            </p>
-            <p>
-              The body is built in the frame the part stands in now — align the part onto its
-              fitted planes first, in the 3D Measure workspace, so the model is square.
-            </p>
-            <p>
-              Modelling runs on <b>Open CASCADE Technology</b> (LGPL-2.1 with the Open CASCADE
-              exception), compiled to WebAssembly by occt-wasm and loaded as a separate file when
-              this workspace is first opened. Everything stays in this browser.
-            </p>
-          </InfoDot>
+        <div className="sec-head re-panel-head">
+          <span className="re-panel-head-title">
+            {t('rev.panel.modelHeading')}
+            <InfoDot title={t('rev.panel.reverseInfoTitle')}>
+              <p>
+                {t('rev.panel.reverseInfo1Before')}
+                <b>{t('rev.panel.reverseInfo1Bold')}</b>
+                {t('rev.panel.reverseInfo1After')}
+              </p>
+              <p>
+                {t('rev.panel.reverseInfo2')}
+              </p>
+              <p>
+                {t('rev.panel.reverseInfo3Before')}
+                <b>Open CASCADE Technology</b>
+                {t('rev.panel.reverseInfo3After')}
+              </p>
+            </InfoDot>
+          </span>
+          <button
+            type="button"
+            className="re-panel-collapse-btn"
+            data-test="reverse-panel-collapse"
+            title={t('rev.panel.collapseTitle')}
+            aria-label={t('rev.panel.collapseTitle')}
+            onClick={() => toggleCollapsed(true)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+              <path d="M6 2.5v11" />
+              <path d="M11.2 6 9 8l2.2 2" />
+            </svg>
+            <span>{t('rev.panel.collapse')}</span>
+          </button>
         </div>
-        <ModelSlot role="Scan" name={fileName} detail={`${triangleCount.toLocaleString('en-US')} triangles`} dotColor="#8b9099" busy={busy} onOpen={onOpenScan} />
+        <ModelSlot role={t('rev.panel.scanRole')} name={fileName} detail={t('rev.panel.triangleCount', { count: triangleCount.toLocaleString('en-US') })} dotColor="#8b9099" busy={busy} onOpen={onOpenScan} />
         <p className="hint" data-test="kernel-status">
-          {kernelStatus === 'idle' && 'CAD kernel: waiting.'}
+          {kernelStatus === 'idle' && t('rev.panel.kernelIdle')}
           {kernelStatus === 'loading' && (
             <>
-              <span className="spinner" /> Loading the CAD kernel (Open CASCADE, about 5 MB)…
+              <span className="spinner" /> {t('rev.panel.kernelLoading')}
             </>
           )}
-          {kernelStatus === 'ready' && `CAD kernel ready — ${kernelVersion}.`}
+          {kernelStatus === 'ready' && t('rev.panel.kernelReady', { version: kernelVersion ?? '' })}
           {kernelStatus === 'unavailable' && <>
-            <span className="warn">⚠ {kernelMessage}</span>
-            <button data-test="retry-kernel" onClick={() => useReverse.getState().setKernel('idle')}>Retry CAD kernel</button>
+            <span className="warn">{t('rev.fields.preview.errorPrefix', { msg: kernelMessage ?? '' })}</span>
+            <button data-test="retry-kernel" onClick={() => useReverse.getState().setKernel('idle')}>{t('rev.panel.retryKernel')}</button>
           </>}
         </p>
       </div>
 
-      <ParameterList />
-
       {!editorOpen && (
+        <div className="re-panel-tabs" role="tablist" aria-label={t('rev.panel.tab.aria')} data-test="reverse-panel-tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={idleTab === 'tools'}
+            className={'re-panel-tab' + (idleTab === 'tools' ? ' active' : '')}
+            data-test="reverse-tab-tools"
+            onClick={() => setIdleTab('tools')}
+          >
+            <span>{t('rev.panel.tab.tools')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={idleTab === 'tree'}
+            className={'re-panel-tab' + (idleTab === 'tree' ? ' active' : '')}
+            data-test="reverse-tab-tree"
+            onClick={() => setIdleTab('tree')}
+          >
+            <span>{t('rev.panel.tab.tree')}</span>
+            <span className="re-panel-tab-badge" data-test="reverse-tab-tree-count">{totalFeatures}</span>
+          </button>
+        </div>
+      )}
+
+      {showTools && (
         <div className="group">
           <div className="sec-head">
-            Create feature
-            <InfoDot title="Features">
+            {t('rev.panel.createFeature')}
+            <InfoDot title={t('rev.panel.featuresInfoTitle')}>
               <p>
-                <b>Sketch</b> on a plane: the slice the plane cuts through the scan is fitted with
-                lines and arcs, corners are inferred and the profile closed. The sketch then shows
-                on the part. <b>Extrude</b> picks the sketch's regions in the viewport and pulls
-                them by a distance, to a plane, between two planes or symmetrically; <b>Revolve</b>{' '}
-                turns them about a line, a cylinder's axis or a sketch line. Both show the body
-                as a ghost with grips to drag while they are set up.
+                <b>{t('rev.panel.featuresInfo1Sketch')}</b>
+                {t('rev.panel.featuresInfo1Mid')}
+                <b>{t('rev.panel.featuresInfo1Extrude')}</b>
+                {t('rev.panel.featuresInfo1And')}
+                <b>{t('rev.panel.featuresInfo1Revolve')}</b>
+                {t('rev.panel.featuresInfo1End')}
               </p>
               <p>
-                Every extrude or revolve makes a <b>new body</b>, or <b>joins</b> or <b>cuts</b>{' '}
-                one made before. Features rebuild in order whenever one changes; one whose plane or
-                sketch has gone says so and the rest still build.
+                {t('rev.panel.featuresInfo2Before')}
+                <b>{t('rev.fields.opNew')}</b>
+                {t('rev.panel.featuresInfo2Sep1')}
+                <b>{t('rev.fields.opJoin')}</b>
+                {t('rev.panel.featuresInfo2Sep2')}
+                <b>{t('rev.fields.opCut')}</b>
+                {t('rev.panel.featuresInfo2After')}
               </p>
             </InfoDot>
           </div>
           <label className="field">
-            <span>Sketch on</span>
-            <PlaneSelect value={null} testId="sketch-plane-select" placeholder="Choose a plane…" onChange={startSketchOn} />
+            <span>{t('rev.panel.sketchOn')}</span>
+            <PlaneSelect value={null} testId="sketch-plane-select" placeholder={t('rev.panel.choosePlane')} onChange={startSketchOn} />
           </label>
           <div className="kindrow featurekeys" data-test="feature-keys">
-            <button data-test="feature-extrude" disabled={!ready || sketches.length === 0} title="Extrude a sketch's regions — pick them in the viewport" onClick={() => re.getState().startExtrude()}>
+            <button data-test="feature-extrude" disabled={!ready || sketches.length === 0} title={t('rev.panel.btn.extrudeTitle')} onClick={() => re.getState().startExtrude()}>
               <Icon name="extrude" />
-              <span>Extrude</span>
+              <span>{t('rev.panel.btn.extrude')}</span>
             </button>
-            <button data-test="feature-revolve" disabled={!ready || sketches.length === 0} title="Revolve a sketch's regions about an axis" onClick={() => re.getState().startRevolve()}>
+            <button data-test="feature-revolve" disabled={!ready || sketches.length === 0} title={t('rev.panel.btn.revolveTitle')} onClick={() => re.getState().startRevolve()}>
               <Icon name="revolve" />
-              <span>Revolve</span>
+              <span>{t('rev.panel.btn.revolve')}</span>
             </button>
-            <button data-test="feature-extract" disabled={!fileName || !ready || (!hasSolidElement && !hasShadow)} title="A measured plane, cylinder, cone or sphere as a body at its extents, extended as in 3D Measure — a boss or a pin without a sketch — or a shadow section as its block, the outline through the part's thickness" onClick={() => re.getState().startFeature('extract')}>
+            <button data-test="feature-extract" disabled={!fileName || !ready || (!hasSolidElement && !hasShadow)} title={t('rev.panel.btn.extractTitle')} onClick={() => re.getState().startFeature('extract')}>
               <Icon name="extract" />
-              <span>Extract</span>
+              <span>{t('rev.panel.btn.extract')}</span>
             </button>
-            <StepFileKey testId="feature-import" disabled={!ready} title="Bring a STEP file in as bodies of its own — a bought-in part, a mating part, the CAD model to check the scan against. A body for every solid in the file, named as the file names its parts; Move body puts them where they belong" onFile={(file) => re.getState().startFeature('import', { file, name: file.name.replace(/\.(step|stp)$/i, '') })}>
+            <StepFileKey testId="feature-import" disabled={!ready} title={t('rev.panel.btn.importTitle')} onFile={(file) => re.getState().startFeature('import', { file, name: file.name.replace(/\.(step|stp)$/i, '') })}>
               <KeyIcon name="importStep" />
-              <span>Import STEP</span>
+              <span>{t('rev.panel.btn.import')}</span>
             </StepFileKey>
-            <button data-test="feature-shell" disabled={!hasBody} title="Hollow the body to a wall — click the faces to open, or none for a closed hollow; the wall comes from the Thickness map when one was measured" onClick={() => startShell()}>
+            <button data-test="feature-shell" disabled={!hasBody} title={t('rev.panel.btn.shellTitle')} onClick={() => startShell()}>
               <Icon name="shell" />
-              <span>Shell</span>
+              <span>{t('rev.panel.btn.shell')}</span>
             </button>
-            <button data-test="feature-fillet" disabled={!hasBody} title="Round edges of the body — click them; the radius is read off the scan across the first" onClick={() => re.getState().startFeature('fillet')}>
+            <button data-test="feature-fillet" disabled={!hasBody} title={t('rev.panel.btn.filletTitle')} onClick={() => re.getState().startFeature('fillet')}>
               <Icon name="fillet" />
-              <span>Fillet</span>
+              <span>{t('rev.panel.btn.fillet')}</span>
             </button>
-            <button data-test="feature-chamfer" disabled={!hasBody} title="Chamfer edges of the body — click them" onClick={() => re.getState().startFeature('chamfer')}>
+            <button data-test="feature-chamfer" disabled={!hasBody} title={t('rev.panel.btn.chamferTitle')} onClick={() => re.getState().startFeature('chamfer')}>
               <Icon name="chamfer" />
-              <span>Chamfer</span>
+              <span>{t('rev.panel.btn.chamfer')}</span>
             </button>
-            <button data-test="feature-draft" disabled={!hasBody} title="Lean faces of the body about a neutral plane — a moulding's draft, put on after the fact: click the flat face that stays, then the faces to lean" onClick={() => re.getState().startFeature('draft')}>
+            <button data-test="feature-draft" disabled={!hasBody} title={t('rev.panel.btn.draftTitle')} onClick={() => re.getState().startFeature('draft')}>
               <Icon name="draft" />
-              <span>Draft</span>
+              <span>{t('rev.panel.btn.draft')}</span>
             </button>
-            <button data-test="feature-move-face" disabled={!hasBody} title="Offset faces of the body by a distance — a flat face along its normal, a round face in radius; several picked together grow or shrink as a whole, a cylinder's wall and its ends. One face can be snapped onto the scan instead: pick it, take Snap to scan, and click the scan where it should lie" onClick={() => re.getState().startFeature('moveFace')}>
+            <button data-test="feature-move-face" disabled={!hasBody} title={t('rev.panel.btn.moveFaceTitle')} onClick={() => re.getState().startFeature('moveFace')}>
               <Icon name="moveFace" />
-              <span>Move face</span>
+              <span>{t('rev.panel.btn.moveFace')}</span>
             </button>
-            <button data-test="feature-delete-face" disabled={!hasBody} title="Delete faces of the body and heal the gap — a fillet, a chamfer, a hole or a boss taken out, the faces round it run on to close over where it was: click a face of it, and the rest of the round or hole comes with it" onClick={() => re.getState().startFeature('deleteFace')}>
+            <button data-test="feature-delete-face" disabled={!hasBody} title={t('rev.panel.btn.deleteFaceTitle')} onClick={() => re.getState().startFeature('deleteFace')}>
               <KeyIcon name="deleteFace" />
-              <span>Delete face</span>
+              <span>{t('rev.panel.btn.deleteFace')}</span>
             </button>
-            <button data-test="feature-hole" disabled={!hasBody} title="A hole through the body along a cylinder or circle element, or a round face of the body" onClick={() => re.getState().startFeature('hole')}>
+            <button data-test="feature-hole" disabled={!hasBody} title={t('rev.panel.btn.holeTitle')} onClick={() => re.getState().startFeature('hole')}>
               <Icon name="hole" />
-              <span>Hole</span>
+              <span>{t('rev.panel.btn.hole')}</span>
             </button>
-            <button data-test="feature-thread" disabled={!hasBody} title="A modeled screw thread on a round face of the body — a bolt's on a boss, a nut's in a bore: ISO metric, UNC or UNF, a 45° form that prints without supports, or a diameter and pitch of your own, with an offset for clearance when printing" onClick={() => re.getState().startFeature('thread')}>
+            <button data-test="feature-thread" disabled={!hasBody} title={t('rev.panel.btn.threadTitle')} onClick={() => re.getState().startFeature('thread')}>
               <ThreadIcon />
-              <span>Thread</span>
+              <span>{t('rev.panel.btn.thread')}</span>
             </button>
-            <button data-test="feature-cut-plane" disabled={!hasBody} title="Cut the body at a plane and keep one side" onClick={() => re.getState().startFeature('cutPlane')}>
+            <button data-test="feature-cut-plane" disabled={!hasBody} title={t('rev.panel.btn.cutPlaneTitle')} onClick={() => re.getState().startFeature('cutPlane')}>
               <Icon name="cutPlane" />
-              <span>Cut by plane</span>
+              <span>{t('rev.panel.btn.cutPlane')}</span>
             </button>
-            <button data-test="feature-mirror" disabled={!hasBody} title="Mirror the body about a plane, joined with the source" onClick={() => re.getState().startFeature('mirror')}>
+            <button data-test="feature-mirror" disabled={!hasBody} title={t('rev.panel.btn.mirrorTitle')} onClick={() => re.getState().startFeature('mirror')}>
               <Icon name="mirror" />
-              <span>Mirror</span>
+              <span>{t('rev.panel.btn.mirror')}</span>
             </button>
-            <button data-test="feature-boolean" disabled={!hasBody || bodies.length < 2} title="Join, cut or intersect two bodies made separately — or trim a sheet by a solid, or sew two sheets into one, before Thicken" onClick={() => re.getState().startFeature('boolean')}>
+            <button data-test="feature-boolean" disabled={!hasBody || bodies.length < 2} title={t('rev.panel.btn.booleanTitle')} onClick={() => re.getState().startFeature('boolean')}>
               <Icon name="combine" />
-              <span>Combine</span>
+              <span>{t('rev.panel.btn.boolean')}</span>
             </button>
-            <button data-test="feature-sheet" disabled={!ready || sketches.length === 0} title="A sketch's pieces — an open chain will do — extruded as a surface: a cutter to split a body with" onClick={() => re.getState().startFeature('sheet')}>
+            <button data-test="feature-sheet" disabled={!ready || sketches.length === 0} title={t('rev.panel.btn.sheetTitle')} onClick={() => re.getState().startFeature('sheet')}>
               <Icon name="sheet" />
-              <span>Sheet</span>
+              <span>{t('rev.panel.btn.sheet')}</span>
             </button>
-            <button data-test="feature-split" disabled={!hasBody || bodies.length < 2} title="Split a body by a sheet and keep the fragments that lie on the scan — or trim a sheet by sheets or solids, keeping its pieces on the scan" onClick={() => re.getState().startFeature('split')}>
+            <button data-test="feature-split" disabled={!hasBody || bodies.length < 2} title={t('rev.panel.btn.splitTitle')} onClick={() => re.getState().startFeature('split')}>
               <Icon name="split" />
-              <span>Split</span>
+              <span>{t('rev.panel.btn.split')}</span>
             </button>
-            <button data-test="feature-loft" disabled={!ready || sketches.length < 2} title="A solid through the profiles of two or more sketches on their own planes" onClick={() => re.getState().startFeature('loft')}>
+            <button data-test="feature-loft" disabled={!ready || sketches.length < 2} title={t('rev.panel.btn.loftTitle')} onClick={() => re.getState().startFeature('loft')}>
               <Icon name="loft" />
-              <span>Loft</span>
+              <span>{t('rev.panel.btn.loft')}</span>
             </button>
-            <button data-test="feature-sweep" disabled={!ready || sketches.length < 2} title="A sketch's region swept along a chain of lines and arcs in another sketch — a bent bar, a handle, a rim that follows a curve" onClick={() => re.getState().startFeature('sweep')}>
+            <button data-test="feature-sweep" disabled={!ready || sketches.length < 2} title={t('rev.panel.btn.sweepTitle')} onClick={() => re.getState().startFeature('sweep')}>
               <SweepIcon />
-              <span>Sweep</span>
+              <span>{t('rev.panel.btn.sweep')}</span>
             </button>
-            <button data-test="feature-pattern" disabled={!hasBody} title="Copies of the body about an axis, along a direction, or in a grid" onClick={() => re.getState().startFeature('pattern')}>
+            <button data-test="feature-pattern" disabled={!hasBody} title={t('rev.panel.btn.patternTitle')} onClick={() => re.getState().startFeature('pattern')}>
               <Icon name="pattern" />
-              <span>Pattern</span>
+              <span>{t('rev.panel.btn.pattern')}</span>
             </button>
-            <button data-test="feature-move-body" disabled={!hasBody} title="Move and turn bodies — the ones selected on the part or picked in the body list (Ctrl+click or Shift+click rows for several), or click them on the part: drag the gizmo's arrows and rings, or type the distances and angles. Tick Copy to move a copy and leave the body where it is" onClick={() => re.getState().startFeature('moveBody', { bodies: movingBodies() })}>
+            <button data-test="feature-move-body" disabled={!hasBody} title={t('rev.panel.btn.moveBodyTitle')} onClick={() => re.getState().startFeature('moveBody', { bodies: movingBodies() })}>
               <KeyIcon name="moveBody" />
-              <span>Move body</span>
+              <span>{t('rev.panel.btn.moveBody')}</span>
             </button>
-            <button data-test="feature-offset-body" disabled={!hasBody} title="Grow a body all round by a distance, or shrink it — kept beside it as a body of its own, a keep-out round a part or the pocket that holds it with clearance" onClick={() => re.getState().startFeature('offsetBody')}>
+            <button data-test="feature-offset-body" disabled={!hasBody} title={t('rev.panel.btn.offsetBodyTitle')} onClick={() => re.getState().startFeature('offsetBody')}>
               <KeyIcon name="offsetBody" />
-              <span>Offset body</span>
+              <span>{t('rev.panel.btn.offsetBody')}</span>
             </button>
-            <button data-test="feature-surface" disabled={!fileName || !ready} title="A smooth freeform surface fitted through a region of the scan — click faces or mark them — for the trim to close into a solid with the others" onClick={() => re.getState().startFeature('surface')}>
+            <button data-test="feature-surface" disabled={!fileName || !ready} title={t('rev.panel.btn.surfaceTitle')} onClick={() => re.getState().startFeature('surface')}>
               <Icon name="surface" />
-              <span>Fit surface</span>
+              <span>{t('rev.panel.btn.surface')}</span>
             </button>
-            <button data-test="feature-network" disabled={!fileName || !ready} title="Curves drawn on the scan, and the regions they close filled with patches fitted to the scan together — tangent across every curve not marked a crease, sharing their edges: a sheet, or a solid where the network closes. For a freeform skin that folds back or wants more than one patch" onClick={() => re.getState().startFeature('network')}>
+            <button data-test="feature-network" disabled={!fileName || !ready} title={t('rev.panel.btn.networkTitle')} onClick={() => re.getState().startFeature('network')}>
               <Icon name="surface" />
-              <span>Patch network</span>
+              <span>{t('rev.panel.btn.network')}</span>
             </button>
-            <button data-test="feature-trim" disabled={!fileName || !ready || (!bodies.some((b) => b.surface) && !hasSolidElement)} title="Close a set of fitted surfaces, sheets and measured planes, cylinders, cones and spheres into a solid: the faces they cut space into are kept where they lie on the scan and sewn" onClick={() => re.getState().startFeature('trim')}>
+            <button data-test="feature-trim" disabled={!fileName || !ready || (!bodies.some((b) => b.surface) && !hasSolidElement)} title={t('rev.panel.btn.trimTitle')} onClick={() => re.getState().startFeature('trim')}>
               <Icon name="trim" />
-              <span>Trim</span>
+              <span>{t('rev.panel.btn.trim')}</span>
             </button>
-            <button data-test="feature-thicken" disabled={!ready || !bodies.some((b) => b.surface)} title="Make a sheet or a fitted surface a solid of a thickness — a freeform thin shell's wall from its one skin, where a shell or an offset of a lofted body will not go" onClick={() => re.getState().startFeature('thicken')}>
+            <button data-test="feature-thicken" disabled={!ready || !bodies.some((b) => b.surface)} title={t('rev.panel.btn.thickenTitle')} onClick={() => re.getState().startFeature('thicken')}>
               <KeyIcon name="shell" />
-              <span>Thicken</span>
+              <span>{t('rev.panel.btn.thicken')}</span>
             </button>
           </div>
-          {sketches.length === 0 && fileName && <p className="hint">Start with a sketch: choose a plane above, or cut a section in the 3D Measure workspace.</p>}
-          {sketches.length === 0 && !fileName && <p className="hint">Start with a sketch: choose a coordinate plane above. No scan is needed to model.</p>}
+          {sketches.length === 0 && fileName && <p className="hint">{t('rev.panel.startSketchWithScan')}</p>}
+          {sketches.length === 0 && !fileName && <p className="hint">{t('rev.panel.startSketchNoScan')}</p>}
         </div>
       )}
 
@@ -424,28 +575,46 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
         <FeatureEditor />
       </div>
 
-      {features.length + rolledBack.length > 0 && (
+      {showTree && totalFeatures === 0 && !editorOpen && (
+        <div className="group" data-test="feature-tree-empty">
+          <div className="g-label">
+            <span>{t('rev.panel.featureTree')}</span>
+            <b>0</b>
+          </div>
+          <p className="hint">{t('rev.panel.treeEmpty')}</p>
+        </div>
+      )}
+
+      {showTree && totalFeatures > 0 && (
         <div className="group" ref={featureListRef}>
           <div className="g-label">
             <span>
-              Features
-              <InfoDot title="The feature list">
+              {t('rev.panel.featureTree')}
+              <InfoDot title={t('rev.panel.featureTreeInfoTitle')}>
                 <p>
-                  The part is built from the top down. The <b>rollback bar</b> under the list is dragged up to go back in its history: the features below it are set aside, the part stands as it stood there, and whatever is made next goes in at the bar — a fillet before the shell, a cut before the pattern. Drag it back down, or press <b>To end</b>, and the rest is built again on top of what was added.
+                  {t('rev.panel.featureTreeInfo1Before')}
+                  <b>{t('rev.panel.featureTreeInfo1Bar')}</b>
+                  {t('rev.panel.featureTreeInfo1Mid')}
+                  <b>{t('rev.panel.rollbackEnd')}</b>
+                  {t('rev.panel.featureTreeInfo1After')}
                 </p>
-                <p>A feature below the bar that loses what it stood on is marked in its row, as any feature that fails or builds with a warning is: the name red or amber, a ⚠. Open it to read what went wrong.</p>
                 <p>
-                  <b>Play</b> builds the part up again step by step for the camera: the bar goes to the top and moves down one feature at a time, each held a moment once it is built, and returns where it was at the end. <b>Space</b> holds it or carries it on, the <b>arrow keys</b> step it, <b>Escape</b> ends it. The caption in the viewport names each step.
+                  {t('rev.panel.featureTreeInfo2')}
+                </p>
+                <p>
+                  {t('rev.panel.featureTreeInfo3Before')}
+                  <b>{t('rev.playback.play')}</b>
+                  {t('rev.panel.featureTreeInfo3After')}
                 </p>
               </InfoDot>
             </span>
             {building && (
               <span className="working">
-                <span className="spinner" /> building
+                <span className="spinner" /> {t('rev.panel.building')}
               </span>
             )}
             {!playback && <PlaybackKey />}
-            <b>{rolledBack.length > 0 ? `${features.length} of ${features.length + rolledBack.length}` : features.length}</b>
+            <b>{rolledBack.length > 0 ? `${features.length} / ${features.length + rolledBack.length}` : features.length}</b>
           </div>
           <PlaybackBar />
           {marks(0)}
@@ -481,26 +650,34 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
             const warned = r?.status === 'ok' && Boolean(r.warning)
             const reading =
               r?.status === 'failed' ? (
-                <b className="error" data-test="feature-failed" title="Failed to build — open it (✎) to see why">
-                  ⚠
+                <b className="error" data-test="feature-failed" title={t('rev.panel.failedTitle')}>
+                  {t('rev.panel.failedBadge')}
                 </b>
               ) : r?.trim && !r.trim.closed ? (
                 <b className="warn" title={about}>
-                  ⚠ open
+                  {t('rev.body.open')}
                 </b>
               ) : warned ? (
-                <b className="warn" data-test="feature-warned" title={`Built, with ${r.stepsBetween?.length ? `${r.stepsBetween.length} step${r.stepsBetween.length === 1 ? '' : 's'} between features` : 'a warning'} — open it (✎) to see ${r.stepsBetween?.length === 1 || !r.stepsBetween?.length ? 'it' : 'them'}`}>
-                  ⚠
+                <b className="warn" data-test="feature-warned" title={t('rev.panel.warnedTitle')}>
+                  {t('rev.panel.warnedBadge')}
                 </b>
               ) : fitted ? (
                 <b
                   className="fitted"
                   data-test="feature-fitted"
                   title={Object.entries(fitted)
-                    .map(([k, v]) => `${k} fitted to the scan: ${v.value}${v.sigma !== null ? ` ± ${v.sigma}` : ''} (nominal ${v.nominal}${v.sigmas !== null ? `, ${v.sigmas} σ off` : ''}, ${v.points} points)`)
+                    .map(([k, v]) =>
+                      t('rev.panel.fittedTitle', {
+                        key: k,
+                        value: `${v.value}${v.sigma !== null ? ` ± ${v.sigma}` : ''}`,
+                        nominal: v.nominal,
+                        sigmas: v.sigmas !== null ? t('rev.panel.fittedSigmas', { sigmas: v.sigmas }) : '',
+                        points: v.points,
+                      }),
+                    )
                     .join('\n')}
                 >
-                  fit
+                  {t('rev.panel.fittedBadge')}
                 </b>
               ) : null
             const blocked = dependentsOf(f.id, [...features, ...rolledBack]).length > 0
@@ -519,7 +696,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
               <ElementRow
                 testId="feature-row"
                 menu={false}
-                name={f.name}
+                name={fmtFeature(f.name)}
                 picture={<KeyIcon name={FEATURE_ICONS[f.kind]} size={15} />}
                 title={about}
                 color={bodyOf === null ? '#3d8fd6' : (bodyStyles[bodyOf]?.color ?? bodies.find((b) => b.id === bodyOf)?.color ?? bodyColor(bodyOf))}
@@ -536,7 +713,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
                 onEdit={() => openFeatureEditor(f.id)}
                 onToggleVisible={() => re.getState().toggleFeatureVisible(f.id)}
                 onDelete={() => {
-                  if (blocked) useStore.getState().setError(`${f.name} is built on by a later feature — delete that first.`)
+                  if (blocked) useStore.getState().setError(t('rev.menu.dependentError', { name: fmtFeature(f.name) }))
                   else re.getState().removeFeature(f.id)
                 }}
               />
@@ -563,42 +740,48 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
           {/* Below the bar: set aside, not built, there to come back. */}
           {rolledBack.map((f, i) => (
             <Fragment key={f.id}>
-              <div className="kv ghost rolled" data-test="feature-row-rolled" title={playback ? `${f.name} is still to come in the playback` : `${f.name} is below the rollback bar — not built until the bar is moved below it`}>
+              <div className="kv ghost rolled" data-test="feature-row-rolled" title={playback ? t('rev.panel.rolledPlaybackTitle', { name: fmtFeature(f.name) }) : t('rev.panel.rolledTitle', { name: fmtFeature(f.name) })}>
                 <span className="dot" />
-                <span className="name">{f.name}</span>
-                <b>{playback ? 'to come' : 'rolled back'}</b>
+                <span className="name">{fmtFeature(f.name)}</span>
+                <b>{playback ? t('rev.panel.toCome') : t('rev.panel.rolledBack')}</b>
               </div>
               {marks(features.length + i + 1)}
             </Fragment>
           ))}
-          {buildError && <p className="hint warn" data-test="build-error">⚠ {buildError}</p>}
+          {buildError && <p className="hint warn" data-test="build-error">{t('rev.fields.preview.errorPrefix', { msg: fmtErr(buildError) })}</p>}
         </div>
       )}
 
       {featureMenu}
 
-      {/* The coordinate planes head the list the bodies land in, as CAD's
-          browser has its origin planes over its bodies. */}
-      <BodyList bodies={bodies}>
-        {PLANE_ROWS.map((axis) => {
-          const shown = coordinatePlaneShown(planesShown, axis, fileName !== null)
-          const name = worldPlaneName(axis)
-          return (
-            <div key={axis} className={'kv planerow' + (shown ? '' : ' ghost')} data-test="plane-row" title={`The ${name} through the origin — click it in the viewport to sketch on it`}>
-              <span className="dot plane" style={{ background: axisColor(axis) }} />
-              <span className="name">{name}</span>
-              <b>{axis} = 0</b>
-              <button className={'x eye' + (shown ? '' : ' off')} data-test="plane-visible" title={shown ? `Hide the ${name}` : `Show the ${name} at the origin`} onClick={() => re.getState().setPlaneShown(axis, !shown)}>
-                <Icon name={shown ? 'eye' : 'eyeOff'} size={14} />
-              </button>
-            </div>
-          )
-        })}
-      </BodyList>
+      {showTree && (
+        <>
+          {/* The coordinate planes head the list the bodies land in, as CAD's
+              browser has its origin planes over its bodies. */}
+          <BodyList bodies={bodies}>
+            {PLANE_ROWS.map((axis) => {
+              const shown = coordinatePlaneShown(planesShown, axis, fileName !== null)
+              const name = fmtPlane(worldPlaneName(axis))
+              return (
+                <div key={axis} className={'kv planerow' + (shown ? '' : ' ghost')} data-test="plane-row" title={t('rev.panel.planeRowTitle', { name })}>
+                  <span className="dot plane" style={{ background: axisColor(axis) }} />
+                  <span className="name">{name}</span>
+                  <b>{axis} = 0</b>
+                  <button className={'x eye' + (shown ? '' : ' off')} data-test="plane-visible" title={shown ? t('rev.panel.hidePlane', { name }) : t('rev.panel.showPlane', { name })} onClick={() => re.getState().setPlaneShown(axis, !shown)}>
+                    <Icon name={shown ? 'eye' : 'eyeOff'} size={14} />
+                  </button>
+                </div>
+              )
+            })}
+          </BodyList>
 
-      {/* What the person wants of the part, pinned on it for the agent — while
-          the agent connection is on. */}
-      <NoteList />
+          <ParameterList />
+
+          {/* What the person wants of the part, pinned on it for the agent — while
+              the agent connection is on. */}
+          <NoteList />
+        </>
+      )}
 
       {/* A body leaves the tool whether or not a scan stood behind it; only the
           comparison needs one. */}
@@ -606,13 +789,13 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
         <>
           <div className="divider" />
           <div className="toolrow">
-            <button className="withicon" data-test="export-body-step" disabled={!canExport} onClick={onExportStep} title="Write every visible body into one STEP file as solids — what FreeCAD and Fusion open as a body">
+            <button className="withicon" data-test="export-body-step" disabled={!canExport} onClick={onExportStep} title={t('rev.panel.exportStepTitle')}>
               <Icon name="exportStep" size={18} />
-              Export body STEP
+              {t('rev.panel.exportStep')}
             </button>
-            <button className="withicon" data-test="compare-in-deviation" disabled={!canCompare} onClick={onCompare} title="Measure the scan against the visible bodies in the Deviation workspace — its scale, histogram, pins and report. The bodies go in as the reference part; no best fit is run, they stand in the scan's frame already">
+            <button className="withicon" data-test="compare-in-deviation" disabled={!canCompare} onClick={onCompare} title={t('rev.panel.compareTitle')}>
               <Icon name="compare" size={18} />
-              Compare in Deviation
+              {t('rev.panel.compare')}
             </button>
           </div>
           <MeshExportRow disabled={!canExport} onExport={onExportMesh} />

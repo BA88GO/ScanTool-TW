@@ -19,6 +19,7 @@ import {
 } from '../state/meshStore'
 import { useStore } from '../../../src/state/store'
 import { useUnits } from '../../../src/app/useUnits'
+import { useT } from '../../../src/i18n'
 import { Icon } from '../../../src/ui/icons'
 import { MeshIcon } from './meshIcons'
 import { InfoDot } from '../../../src/ui/InfoDot'
@@ -43,96 +44,96 @@ import { ShellTool } from './tools/ShellTool'
 import { WrapTool } from './tools/WrapTool'
 import type { MeshFormat } from '../../../src/core/exportMesh'
 
-const TOOLS: { id: MeshTool; icon: ReactNode; label: string; title: string }[] = [
+const TOOLS: { id: MeshTool; icon: ReactNode; labelKey: string; titleKey: string }[] = [
   {
     id: 'reduce',
     icon: <Icon name="reduceMesh" />,
-    label: '簡化網格',
-    title: '依公差建立輕量化掃描複本以利匯入 CAD 建模，確認套用前不影響原掃描件',
+    labelKey: 'mesh.panel.tool.reduce',
+    titleKey: 'mesh.panel.tool.reduceTitle',
   },
   {
     id: 'islands',
     icon: <Icon name="islands" />,
-    label: '移除孤島',
-    title: '偵測並標記掃描件周圍獨立漂浮的小碎塊，確認後一併刪除',
+    labelKey: 'mesh.panel.tool.islands',
+    titleKey: 'mesh.panel.tool.islandsTitle',
   },
   {
     id: 'delete',
     icon: <Icon name="deleteSurface" />,
-    label: '刪除標記',
-    title: '以框選、筆刷或套索手動標記表面並刪除（如夾具、底座或桌面殘留）',
+    labelKey: 'mesh.panel.tool.delete',
+    titleKey: 'mesh.panel.tool.deleteTitle',
   },
   {
     id: 'flip',
     icon: <MeshIcon name="flipNormals" />,
-    label: '反轉法線',
-    title: '翻轉整個零件或標記區域的三角面法線方向',
+    labelKey: 'mesh.panel.tool.flip',
+    titleKey: 'mesh.panel.tool.flipTitle',
   },
   {
     id: 'cut',
     icon: <Icon name="cutPlane" />,
-    label: '平面切割',
-    title: '以平面切斷掃描件並移除一側（如切除轉盤底座或切半），切口可自動補平封口',
+    labelKey: 'mesh.panel.tool.cut',
+    titleKey: 'mesh.panel.tool.cutTitle',
   },
   {
     id: 'mirror',
     icon: <Icon name="mirror" />,
-    label: '鏡像翻轉',
-    title: '沿平面鏡像整個零件（左右件互換），或保留單側鏡像合成對稱零件',
+    labelKey: 'mesh.panel.tool.mirror',
+    titleKey: 'mesh.panel.tool.mirrorTitle',
   },
   {
     id: 'stretch',
     icon: <MeshIcon name="stretch" />,
-    label: '局部拉伸',
-    title: '沿指定方向拉長或縮短零件局部區段，其餘特徵尺寸維持不變',
+    labelKey: 'mesh.panel.tool.stretch',
+    titleKey: 'mesh.panel.tool.stretchTitle',
   },
   {
     id: 'holes',
     icon: <Icon name="fillHoles" />,
-    label: '自動補洞',
-    title: '自動填補小於指定尺寸的掃描破洞，並依周圍曲率平順過渡',
+    labelKey: 'mesh.panel.tool.holes',
+    titleKey: 'mesh.panel.tool.holesTitle',
   },
   {
     id: 'smooth',
     icon: <Icon name="smoothMesh" />,
-    label: '表面平滑',
-    title: '消除掃描噪點與顆粒感，同時限制最大偏移量並保留銳利邊緣',
+    labelKey: 'mesh.panel.tool.smooth',
+    titleKey: 'mesh.panel.tool.smoothTitle',
   },
   {
     id: 'densify',
     icon: <MeshIcon name="densify" />,
-    label: '網格細分',
-    title: '細分過長三角形使所有邊長不超過設定值，提升後續曲面擬合精度',
+    labelKey: 'mesh.panel.tool.densify',
+    titleKey: 'mesh.panel.tool.densifyTitle',
   },
   {
     id: 'offset',
     icon: <MeshIcon name="offsetSurface" />,
-    label: '法向偏移',
-    title: '沿表面法線向外擴張或向內收縮指定距離（非等比縮放，可用於調整配合間隙）',
+    labelKey: 'mesh.panel.tool.offset',
+    titleKey: 'mesh.panel.tool.offsetTitle',
   },
   {
     id: 'boolean',
     icon: <Icon name="combine" />,
-    label: '布林運算',
-    title: '將實體與掃描件進行聯集、差集或交集運算',
+    labelKey: 'mesh.panel.tool.boolean',
+    titleKey: 'mesh.panel.tool.booleanTitle',
   },
   {
     id: 'trim',
     icon: <MeshIcon name="trimToScan" />,
-    label: '依掃描修剪',
-    title: '以掃描斷裂面修剪修補實體，產生精準貼合斷口的修補件',
+    labelKey: 'mesh.panel.tool.trim',
+    titleKey: 'mesh.panel.tool.trimTitle',
   },
   {
     id: 'shell',
     icon: <MeshIcon name="shellSolid" />,
-    label: '抽殼／加厚',
-    title: '將封閉實體抽殼掏空保留指定壁厚，或將開放曲面加厚成封閉實體',
+    labelKey: 'mesh.panel.tool.shell',
+    titleKey: 'mesh.panel.tool.shellTitle',
   },
   {
     id: 'wrap',
     icon: <MeshIcon name="wrapSkin" />,
-    label: '水密包覆',
-    title: '在零件外圍建立單一封閉水密外殼，自動橋接縫隙並忽略內部空腔',
+    labelKey: 'mesh.panel.tool.wrap',
+    titleKey: 'mesh.panel.tool.wrapTitle',
   },
 ]
 
@@ -201,6 +202,7 @@ export function MeshPanel({
   onUseEdited: () => void
   onDiscardEdited: () => void
 }) {
+  const { t } = useT()
   const scanName = useStore((s) => s.fileName)
   const scanTriangles = useStore((s) => s.triangleCount)
   const scanBusy = useStore((s) => s.busy)
@@ -216,58 +218,64 @@ export function MeshPanel({
     <aside className="panel">
       <div className="group">
         <div className="sec-head">
-          掃描模型
-          <InfoDot title="掃描模型">
+          {t('mesh.panel.scanTitle')}
+          <InfoDot title={t('mesh.panel.scanInfoTitle')}>
             <p>
-              目前載入的掃描網格（支援 <b>STL</b>、<b>PLY</b>、<b>OBJ</b>）。若需在 CAD 中對齊基準，建議先於 3D 測量完成座標對齊。
+              {t('mesh.panel.scanInfo1Pre')}
+              <b>STL</b>
+              {t('mesh.panel.scanInfoSep')}
+              <b>PLY</b>
+              {t('mesh.panel.scanInfoSep')}
+              <b>OBJ</b>
+              {t('mesh.panel.scanInfo1Post')}
             </p>
             <p>
-              編輯工具會先在「編輯複本」上執行，不影響其他工作區；確認後點擊<b>套用至全工作區分析</b>即可取代主掃描件。
+              {t('mesh.panel.scanInfo2Pre')}
+              <b>{t('mesh.edited.useForAnalysis')}</b>
+              {t('mesh.panel.scanInfo2Post')}
             </p>
           </InfoDot>
         </div>
         <ModelSlot
-          role="掃描件"
+          role={t('mesh.panel.scanRole')}
           name={scanName}
-          detail={`${count(scanTriangles)} 三角面${edits.length > 0 ? ' · 已編輯' : ''}`}
+          detail={t(edits.length > 0 ? 'mesh.panel.scanDetailEdited' : 'mesh.panel.scanDetail', { count: count(scanTriangles) })}
           dotColor="#8b9099"
           busy={busy}
           onOpen={onOpenScan}
         />
-        {!scanName && <p className="hint">將模型檔案拖曳至視窗任意處即可開啟。</p>}
+        {!scanName && <p className="hint">{t('mesh.panel.dropHint')}</p>}
       </div>
 
       <div className="group">
         <div className="sec-head">
-          網格工具
-          <InfoDot title="Mesh tools">
-            <p>
-              Tools that work on the mesh itself rather than measure it. The edits are made on a copy
-              of the scan — each one step of the undo history, kept in a saved project — and reach the
-              other workspaces only when the copy is taken into use.
-            </p>
+          {t('mesh.panel.toolsTitle')}
+          <InfoDot title={t('mesh.panel.toolsInfoTitle')}>
+            <p>{t('mesh.panel.toolsInfo')}</p>
           </InfoDot>
         </div>
-        <div className="kindrow featurekeys three" role="radiogroup" aria-label="Mesh tool">
-          {TOOLS.map((t) => (
+        <div className="kindrow featurekeys three" role="radiogroup" aria-label={t('mesh.panel.toolsAria')}>
+          {TOOLS.map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               role="radio"
-              aria-checked={tool === t.id}
-              className={tool === t.id ? 'on' : undefined}
-              data-test={`mesh-tool-${t.id}`}
+              aria-checked={tool === item.id}
+              className={tool === item.id ? 'on' : undefined}
+              data-test={`mesh-tool-${item.id}`}
               disabled={busy}
-              title={t.title}
-              onClick={() => setTool(tool === t.id ? null : t.id)}
+              title={t(item.titleKey)}
+              onClick={() => setTool(tool === item.id ? null : item.id)}
             >
-              {t.icon}
-              <span>{t.label}</span>
+              {item.icon}
+              <span>{t(item.labelKey)}</span>
             </button>
           ))}
         </div>
         {tool === null && (
           <p className="hint" data-test="mesh-no-tool">
-            Pick a tool. <b>Escape</b>, or its key again, puts the one in hand away.
+            {t('mesh.panel.pickToolPre')}
+            <b>Escape</b>
+            {t('mesh.panel.pickToolPost')}
           </p>
         )}
       </div>
@@ -311,7 +319,7 @@ export function MeshPanel({
       {edits.length > 0 && (
         <div className="group" data-test="scan-edits">
           <div className="g-label">
-            <span>In use for analysis</span>
+            <span>{t('mesh.panel.inUseTitle')}</span>
             <span>{edits.length}</span>
           </div>
           {edits.map((e, i) => (
@@ -320,10 +328,7 @@ export function MeshPanel({
               <b>{scanEditFigure(e, units)}</b>
             </div>
           ))}
-          <p className="hint">
-            Edits taken into use: every workspace measures the scan as these left it. Ctrl+Z steps
-            back through them; a saved project keeps the scan as it now is.
-          </p>
+          <p className="hint">{t('mesh.panel.inUseHint')}</p>
         </div>
       )}
     </aside>

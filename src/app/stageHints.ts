@@ -15,7 +15,10 @@ import type { MarkGesture } from '../state/markStore'
 import { alignSlotPicks, picksItsPoints, sectionDraftReady, type AlignDraft, type DimensionDraft, type Draft, type Element, type Section, type SectionDraft } from '../state/store'
 import { dimensionRefsOf, isShadow } from '../state/sectionModel'
 import { markChipText } from '../ui/MarkTools'
+import { localizeMeasureName } from '../ui/measureZhTw'
+import { zhElementNoun, zhSlotLabel } from '../ui/zhLabels'
 import type { ScaleDraft } from '../state/scaleModel'
+import { t } from '../i18n'
 
 type DraftMode = CreationMethod['mode'] | null
 
@@ -42,17 +45,17 @@ export function openSlotHintOf(s: {
     return `Click the scan — ${have === 0 ? 'one end of the length' : 'its other end'} (point ${have + 1} of 2) · Esc to stop picking`
   }
   if (!draft && sectionDraft) {
+    const editing = sectionDraft.editId !== undefined
     if (!sectionDraft.axis)
-      return 'Click the element to cut along — a plane, cylinder, cone, line or circle — or one of the XY, YZ, XZ planes, or choose in the panel'
-    const verb = sectionDraft.editId !== undefined ? 'save' : 'create'
+      return t(editing ? 'ui.hint.sectionPickAxisEdit' : 'ui.hint.sectionPickAxisNew')
     // A shadow's plane has no arrow: it is drawn in the middle of the part.
     if (isShadow(sectionDraft))
       return sectionDraftReady(sectionDraft)
-        ? `Drag a ring to tilt the plane · Enter or middle-click to ${verb} · Esc to discard`
-        : 'Drag a ring to tilt the plane and look along another direction'
+        ? t(editing ? 'ui.hint.sectionShadowReadyEdit' : 'ui.hint.sectionShadowReadyNew')
+        : t(editing ? 'ui.hint.sectionShadowEdit' : 'ui.hint.sectionShadowNew')
     return sectionDraftReady(sectionDraft)
-      ? `Drag the arrow to slide the plane, a ring to tilt it · Enter or middle-click to ${verb} · Esc to discard`
-      : 'Drag the arrow to slide the plane along its direction, a ring to tilt it, or type the offset in the panel'
+      ? t(editing ? 'ui.hint.sectionReadyEdit' : 'ui.hint.sectionReadyNew')
+      : t(editing ? 'ui.hint.sectionSlideEdit' : 'ui.hint.sectionSlideNew')
   }
   if (!draft && alignDraft) {
     if (alignDraft.pickSlot !== null) {
@@ -74,27 +77,50 @@ export function openSlotHintOf(s: {
   }
   if (draft && draftMode === 'construct') {
     const method = creationMethod(draft.kind, draft.method)
-    if (draft.pickSlot != null)
+    const noun = zhElementNoun(elementKindInfo(draft.kind).noun)
+    if (draft.pickSlot != null) {
+      const slot = zhSlotLabel(method.slots[draft.pickSlot].label)
       return picksItsPoints(draft)
-        ? `Click the scan or a point element for “${method.slots[draft.pickSlot].label}”`
-        : `Click the scan to pick “${method.slots[draft.pickSlot].label}” · Esc to stop picking`
+        ? t('ui.hint.constructPickPoint', { noun, slot })
+        : t('ui.hint.constructPickScan', { noun, slot })
+    }
     const empty = draft.refs.findIndex((r) => r === null)
-    if (empty < 0) return null
-    return `Click an element in the viewport for “${method.slots[empty].label}” — or choose it in the panel`
+    if (empty < 0) {
+      return draft.status === 'ready'
+        ? t('ui.hint.constructReady', { noun })
+        : t('ui.hint.constructConfirmRefs', { noun })
+    }
+    const slot = zhSlotLabel(method.slots[empty].label)
+    if (draft.kind === 'line' && method.slots.length === 2) {
+      return t('ui.hint.constructLineTwoPoints', { noun })
+    }
+    return t('ui.hint.constructSelectSlot', { noun, slot })
   }
   if (draft || !dimDraft) return null
+  const dimInfo = dimensionTypeInfo(dimDraft.type)
   const empty = dimDraft.refs.findIndex((r) => r === null)
+  const refs = dimensionRefsOf(elements, s.sections ?? [])
   if (empty < 0) {
-    const refs = dimensionRefsOf(elements, s.sections ?? [])
     const fits = dimDraft.refs.map((id) => refs.find((e) => e.id === id)?.fit)
     const ok =
       fits.every((f): f is FitData => f !== undefined) &&
       !evaluateDimension(dimDraft.type, fits, { anchor: dimDraft.anchor, basic: dimDraft.basic })
         .invalid
-    return ok ? 'Enter or middle-click to add the dimension · Esc to cancel' : null
+    return ok ? t('ui.hint.dimReady') : null
   }
-  const label = dimensionTypeInfo(dimDraft.type).slots[empty].label
-  return `Click an element in the viewport for “${label}” — the dimension type follows what you pick`
+  if (dimInfo.family === 'dimension' && dimDraft.editId === undefined) {
+    const filled = dimDraft.refs.filter((r): r is number => r !== null)
+    if (filled.length === 0) {
+      return t('ui.hint.smartDimFirst')
+    }
+    if (filled.length === 1) {
+      const first = refs.find((e) => e.id === filled[0])
+      const firstName = first ? localizeMeasureName(first.name) : t('ui.hint.smartDimSelectedFallback')
+      return t('ui.hint.smartDimSecond', { name: firstName })
+    }
+  }
+  const slot = zhSlotLabel(dimInfo.slots[empty].label)
+  return t('ui.hint.dimSelectSlot', { slot })
 }
 
 /** Marking a surface by hand has its own line — the same line the local fine
@@ -135,23 +161,29 @@ export function stageHintOf(s: {
   editingDraft: boolean
 }): string | null {
   const { draft, draftMode, openSlotHint, painting, paintHint, editingDraft } = s
-  return !draft
-    ? openSlotHint
-    : draftMode === 'construct'
-      ? openSlotHint
-      : painting
-        ? paintHint
-        : draft.picks.length === 0 && draft.status !== 'ready'
-          ? draftMode === 'pick' && draft.kind === 'point'
-            ? 'Click the point on the scan you want to measure to'
-            : `Click a point on the ${elementKindInfo(draft.kind).noun} you want to measure`
-          : draft.status === 'ready'
-            ? `Enter or middle-click to ${editingDraft ? 'save' : 'create'} · Esc to discard · click again to ${
-                draftMode === 'pick' && draft.kind === 'point' ? 'move the point' : 'add points'
-              }`
-            : draftMode === 'pick' && draft.picks.length > 0 && draft.status === 'empty'
-              ? `Point ${draft.picks.length} of ${creationMethod(draft.kind, draft.method).minPicks ?? 1} — keep clicking around the ${elementKindInfo(draft.kind).noun}`
-              : null
+  if (!draft) return openSlotHint
+  if (draftMode === 'construct') return openSlotHint
+  if (painting) return paintHint
+  const noun = zhElementNoun(elementKindInfo(draft.kind).noun)
+  if (draft.picks.length === 0 && draft.status !== 'ready') {
+    return draftMode === 'pick' && draft.kind === 'point'
+      ? t(editingDraft ? 'ui.hint.stagePickPointEdit' : 'ui.hint.stagePickPointNew', { noun })
+      : t(editingDraft ? 'ui.hint.stagePickSurfaceEdit' : 'ui.hint.stagePickSurfaceNew', { noun })
+  }
+  if (draft.status === 'ready') {
+    if (draftMode === 'pick' && draft.kind === 'point') {
+      return t(editingDraft ? 'ui.hint.stageReadyPointEdit' : 'ui.hint.stageReadyPointNew', { noun })
+    }
+    return t(editingDraft ? 'ui.hint.stageReadyAddEdit' : 'ui.hint.stageReadyAddNew', { noun })
+  }
+  if (draftMode === 'pick' && draft.picks.length > 0 && draft.status === 'empty') {
+    return t(editingDraft ? 'ui.hint.stageProgressEdit' : 'ui.hint.stageProgressNew', {
+      noun,
+      picked: draft.picks.length,
+      total: creationMethod(draft.kind, draft.method).minPicks ?? 1,
+    })
+  }
+  return null
 }
 
 /** The same tools mark two different things in the deviation workspace: the

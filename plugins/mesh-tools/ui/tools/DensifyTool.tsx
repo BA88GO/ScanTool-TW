@@ -2,11 +2,13 @@
 // Densify: the triangles cut until none has an edge longer than a length
 // set, the surface where it was — for an STL exported from CAD (issue 42).
 
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { NumberField } from '../../../../src/ui/NumberField'
 import { useMeshTools } from '../../state/meshStore'
 
 export function DensifyTool({ ready, busy, onDensify }: { ready: boolean; busy: boolean; onDensify: () => void }) {
+  const { t } = useT()
   const edge = useMeshTools((s) => s.densifyEdge)
   const setEdge = useMeshTools((s) => s.setDensifyEdge)
   const editing = useMeshTools((s) => s.editing)
@@ -14,16 +16,18 @@ export function DensifyTool({ ready, busy, onDensify }: { ready: boolean; busy: 
   return (
     <div className="group" data-test="densify-tool">
       <div className="sec-head">
-        網格細分
-        <InfoDot title="網格細分">
+        {t('mesh.densify.title')}
+        <InfoDot title={t('mesh.densify.infoTitle')}>
           <p>
-            CAD 匯出的 STL 平面常由極少數長條三角形組成，缺乏內部頂點供曲面擬合。此工具會反覆對長邊中點進行細分，直到所有邊長不超過設定值，且完全不改變原始表面位置；按 <b>Ctrl+Z</b> 可復原。
+            {t('mesh.densify.infoPre')}
+            <b>Ctrl+Z</b>
+            {t('mesh.densify.infoPost')}
           </p>
         </InfoDot>
       </div>
 
       <NumberField
-        label="最大邊長"
+        label={t('mesh.densify.edgeLabel')}
         testId="densify-edge"
         value={edge}
         step={0.1}
@@ -31,18 +35,18 @@ export function DensifyTool({ ready, busy, onDensify }: { ready: boolean; busy: 
         kind="length"
         disabled={busy}
         onCommit={setEdge}
-        hint="細分後所有三角邊長皆不超過此值（數值減半約使三角面數增為四倍）。"
+        hint={t('mesh.densify.edgeHint')}
       />
 
       <div className="toolrow">
-        <button className="primary" data-test="densify-run" data-confirm={1} disabled={!ready || busy} onClick={onDensify} title="細分三角形直到所有邊長不超過設定值">
+        <button className="primary" data-test="densify-run" data-confirm={1} disabled={!ready || busy} onClick={onDensify} title={t('mesh.densify.runTitle')}>
           {editing ? (
             <>
               <span className="spinner" />
-              細分中...
+              {t('mesh.densify.densifying')}
             </>
           ) : (
-            '執行網格細分'
+            t('mesh.densify.run')
           )}
         </button>
       </div>

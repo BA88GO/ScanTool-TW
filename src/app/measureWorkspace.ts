@@ -23,6 +23,7 @@ import type { SceneManager } from '../viewer/SceneManager'
 import { forgetSurface, rememberSurface } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { boundLength } from './useUnits'
+import { t } from '../i18n'
 
 export interface MeasureDeps {
   clientRef: RefObject<MeshWorkerClient | null>
@@ -250,10 +251,11 @@ export function measureWorkspace({ clientRef, sceneRef }: MeasureDeps) {
     // The kind is still in hand after a creation — say so the first times,
     // and where the way out is.
     const next = useStore.getState().draft
+    const elName = el?.name ?? t('ui.measure.elementFallback')
     useStore.getState().setStatus(
       next
-        ? `${el?.name ?? 'Element'} created — the ${elementKindInfo(next.kind).noun} stays in hand for the next one; Esc or Cancel puts it down.`
-        : `${el?.name ?? 'Element'} ${editing ? 'updated' : 'created'}.`,
+        ? t('ui.measure.createdContinuous', { name: elName })
+        : t(editing ? 'ui.measure.updated' : 'ui.measure.created', { name: elName }),
     )
     return id
   }

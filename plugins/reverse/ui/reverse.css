@@ -319,9 +319,18 @@
    so the part, its cut face and the bodies fall back towards the stage and
    what is drawn on the sheet — the pieces, the dimensions — stands in front
    at full strength. */
+/* 草圖模式期間暫時隱藏右上角 ViewCube，避免旋轉 3D 視角導致底層掃描件與 2D 草圖錯位 */
+.stage:has(.viewslot.sketch) .viewcube-wrap {
+  display: none;
+}
+
 .viewslot.sketch {
   z-index: 2;
-  background: color-mix(in srgb, var(--stage) 58%, transparent);
+  background: color-mix(in srgb, var(--stage) 42%, transparent);
+}
+
+.viewslot.sketch .viewport {
+  background: transparent;
 }
 
 /* A sketch relation's glyph: lifted up and to the right of the point it
@@ -494,46 +503,145 @@
   padding: 0 4px;
 }
 
-/* The chip bar by a click on the part: what the thing clicked can become. */
+/* Shapr3D-style floating minimalist toolbar above the clicked face / edge. */
 .chipbar {
   position: fixed;
   z-index: 30;
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: rgba(var(--glass), 0.96);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  max-width: min(460px, calc(100vw - 16px));
+  background: var(--floating-bg, rgba(var(--glass), 0.92));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--floating-border, var(--line));
+  border-radius: 12px;
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.16));
 }
 
-.chipbar button {
-  font-size: 12px;
-  padding: 3px 10px;
-  white-space: nowrap;
-}
-
-/* With readings of what was picked, the bar is a small card: the readings
-   on top, the verbs in a row beneath them. */
 .chipbar.withinfo {
+  min-width: 210px;
+}
+
+.chiphead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+  min-height: 20px;
+}
+
+.chiphead-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chiphead-title .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.chiphead-sep {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.chiphead-kind {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.chiphead-keys {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chipbar .chiphead-btn {
+  padding: 1px 7px;
+  font-size: 11px;
+  line-height: 1.4;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.chipbar .chiphead-btn:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.chipbar .chiphead-btn.active {
+  color: var(--shapr-blue, var(--accent));
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--shapr-blue, var(--accent)) 30%, transparent);
+}
+
+.chipbar-actions {
+  display: flex;
   flex-wrap: wrap;
-  max-width: 300px;
+  align-items: center;
+  gap: 4px;
+}
+
+.chipbar button.chip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid var(--floating-border, var(--line));
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.chipbar button.chip-pill:hover {
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 14%, transparent);
+  border-color: color-mix(in srgb, var(--shapr-blue, var(--accent)) 45%, transparent);
+  color: var(--shapr-blue, var(--accent));
 }
 
 .chipinfo {
-  flex: 1 0 100%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 3px 6px 5px;
-  font-size: 12px;
+  gap: 3px;
+  padding: 6px 4px 2px;
+  margin-top: 2px;
+  border-top: 1px solid var(--floating-border, var(--line));
+  font-size: 11.5px;
 }
 
-.chipinfo b {
-  font-size: 11.5px;
+.chipdetails-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3px;
+}
+
+.chipdetails-body small {
+  font-size: 10.5px;
   color: var(--dim);
-  font-weight: 600;
-  padding-bottom: 1px;
 }
 
 .chipinfo-row {
@@ -549,7 +657,7 @@
 
 .chipinfo-value {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
   text-align: right;
   user-select: text;
 }
@@ -1407,4 +1515,1031 @@
   color: var(--accent);
   border: 1px solid currentColor;
   opacity: 0.85;
+}
+
+/* Sketch mode usability enhancements: finish/cancel row, offset quick-nudge bar,
+   and top-center floating status pill (dark & light theme via CSS variables). */
+.sketch-action-row {
+  display: flex;
+  gap: 6px;
+}
+
+.sketch-action-row > button.primary {
+  flex: 1;
+}
+
+.sketch-offset-nudges {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: -2px;
+}
+
+.sketch-offset-nudges button {
+  padding: 3px 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sketch-offset-nudges button:hover {
+  color: var(--accent-d);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sketch-offset-tip {
+  margin: 0 0 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.sketch-status-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  max-width: 100%;
+  padding: 6px 8px 6px 14px;
+  background: var(--floating-bg, rgba(var(--glass), 0.94));
+  border: 1px solid var(--floating-border, var(--line));
+  border-radius: 999px;
+  box-shadow: var(--floating-shadow, 0 4px 16px rgba(0, 0, 0, 0.14));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: auto;
+}
+
+.sketch-status-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+
+.sketch-status-plane {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sketch-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.sketch-status-actions button {
+  padding: 3px 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* ---------------- 3D face/edge & 2D sketch radial menu ---------------- */
+
+@keyframes re-radial-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(calc(var(--rx) * 0.72), calc(var(--ry) * 0.72)) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(var(--rx), var(--ry)) scale(1);
+  }
+}
+
+.re-radial-root {
+  position: fixed;
+  z-index: 42;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.re-radial-center {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  pointer-events: none;
+}
+
+.re-radial-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%) translate(var(--rx), var(--ry));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 72px;
+  max-width: 122px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--floating-border, var(--line-strong));
+  background: var(--floating-bg, rgba(28, 30, 35, 0.9));
+  color: var(--ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.32));
+  font-family: var(--ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: re-radial-pop 140ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+}
+
+.re-radial-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.re-radial-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-d);
+}
+
+.re-radial-btn.danger:hover:not(:disabled) {
+  border-color: var(--warn, #dc2626);
+  background: var(--warn, #dc2626);
+  color: #ffffff;
+}
+
+.re-radial-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.re-radial-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Anchor bottom edge at -121px: top of 12 o'clock radial button is -103px (radius 88 + half height 15),
+   guaranteeing at least 18px clear gap regardless of header height. */
+.re-radial-head {
+  position: absolute;
+  left: 0;
+  bottom: 121px;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--floating-border, var(--line-strong));
+  background: var(--floating-bg, rgba(28, 30, 35, 0.92));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--floating-shadow, 0 4px 14px rgba(0, 0, 0, 0.24));
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.re-radial-head .chiphead {
+  border-bottom: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.re-radial-head .chiphead-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.re-radial-head .chiphead-btn:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.re-radial-head .chiphead-btn.active {
+  color: var(--shapr-blue, var(--accent));
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 14%, transparent);
+  border-color: color-mix(in srgb, var(--shapr-blue, var(--accent)) 32%, transparent);
+}
+
+.re-radial-more-tray {
+  position: absolute;
+  left: 0;
+  top: 122px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--floating-border, var(--line-strong));
+  background: var(--floating-bg, rgba(28, 30, 35, 0.92));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.34));
+  pointer-events: auto;
+}
+
+.re-radial-more-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.re-radial-more-item:hover {
+  background: var(--well);
+  border-color: var(--line);
+  color: var(--accent-d);
+}
+
+.re-radial-details {
+  position: absolute;
+  left: 0;
+  top: 122px;
+  transform: translateX(-50%);
+  min-width: 220px;
+  max-width: 300px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--floating-border, var(--line-strong));
+  background: var(--floating-bg, rgba(28, 30, 35, 0.94));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.34));
+  pointer-events: auto;
+}
+
+/* ---------------- Extrude 3D floating boolean capsule ---------------- */
+
+.grip-field-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.grip-bool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--floating-bg, rgba(24, 26, 31, 0.92));
+  border: 1px solid var(--floating-border, var(--line-strong, rgba(128, 128, 128, 0.28)));
+  box-shadow: var(--floating-shadow, 0 4px 14px rgba(0, 0, 0, 0.24));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.grip-bool-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.grip-bool-btn:hover:not(:disabled):not(.active) {
+  color: var(--ink);
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.grip-bool-btn.active {
+  background: var(--shapr-blue, var(--accent, #1e6bff));
+  border-color: var(--shapr-blue, var(--accent, #1e6bff));
+  color: #ffffff;
+}
+
+.grip-bool-btn.is-cut.active {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.grip-bool-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* ---------------- Reverse unified top floating stack & shortcut hint pill ---------------- */
+
+.rev-top-stack {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 240px);
+  pointer-events: none;
+}
+
+/* In 2D Sketch mode ViewCube is hidden, so the Sketch control bar and shortcut
+   hint pill stack cleanly in the top-right corner with guaranteed spacing. */
+.rev-top-stack.is-sketch {
+  left: auto;
+  right: 12px;
+  transform: none;
+  align-items: flex-end;
+  max-width: calc(100% - 24px);
+}
+
+.rev-hint-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--floating-bg, rgba(24, 26, 31, 0.92));
+  border: 1px solid var(--floating-border, var(--line));
+  box-shadow: var(--floating-shadow, 0 4px 16px rgba(0, 0, 0, 0.14));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+
+.rev-hint-dot {
+  color: var(--dim);
+  opacity: 0.7;
+}
+
+.rev-hint-pill kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.16);
+  border: 1px solid var(--floating-border, var(--line-strong, rgba(128, 128, 128, 0.3)));
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+:root[data-theme='dark'] .rev-hint-pill kbd {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f3f4f6;
+}
+
+/* ---------------- Move Body dynamic rotation angle pill ---------------- */
+
+.move-gizmo-angle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--floating-bg, rgba(24, 26, 31, 0.94));
+  border: 1px solid var(--floating-border, var(--line-strong));
+  box-shadow: var(--floating-shadow, 0 4px 14px rgba(0, 0, 0, 0.22));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.move-gizmo-angle-axis {
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* ---------------- 2D Sketch bottom floating frosted-glass drawing bar ---------------- */
+
+.sketch-bottom-wrap {
+  position: absolute;
+  bottom: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.sketch-bottom-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 13px;
+  background: var(--floating-bg, rgba(var(--glass), 0.92));
+  border: 1px solid var(--floating-border, var(--line));
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.16));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+.sketch-bottom-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 40px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.sketch-bottom-btn.has-modes::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  border: 2.5px solid transparent;
+  border-right-color: currentColor;
+  border-top-color: currentColor;
+  opacity: 0.45;
+}
+
+.sketch-bottom-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-color: var(--floating-border, var(--line));
+}
+
+.sketch-bottom-btn.danger:hover:not(:disabled) {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.12);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.sketch-bottom-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sketch-bottom-btn.on {
+  background: var(--shapr-blue, var(--accent));
+  border-color: var(--shapr-blue, var(--accent));
+  color: #ffffff;
+}
+
+.sketch-bottom-btn.on .i-a,
+.sketch-bottom-btn.on .i-adt {
+  stroke: #ffffff;
+  fill: #ffffff;
+}
+
+.sketch-bottom-flywrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.sketch-bottom-flyout {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--floating-bg, rgba(var(--glass), 0.96));
+  border: 1px solid var(--floating-border, var(--line-strong));
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.22));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.sketch-bottom-flyout::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
+}
+
+.sketch-bottom-flybtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sketch-bottom-flybtn:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border-color: var(--line);
+}
+
+.sketch-bottom-flybtn.on {
+  background: var(--shapr-blue, var(--accent));
+  border-color: var(--shapr-blue, var(--accent));
+  color: #ffffff;
+}
+
+.sketch-bottom-flybtn.on .i-a,
+.sketch-bottom-flybtn.on .i-adt {
+  stroke: #ffffff;
+  fill: #ffffff;
+}
+
+.sketch-bar-sel-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 3px;
+}
+
+.sketch-bar-sel-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--shapr-blue, var(--accent)) 35%, transparent);
+  color: var(--shapr-blue, var(--accent));
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sketch-bar-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.sketch-bar-back-btn:hover {
+  border-color: var(--shapr-blue, var(--accent));
+  color: var(--shapr-blue, var(--accent));
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 10%, transparent);
+}
+
+.sketch-polygon-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sketch-polygon-count {
+  min-width: 24px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sketch-bottom-sep {
+  width: 1px;
+  height: 26px;
+  margin: 0 2px;
+  background: var(--line);
+  flex: none;
+}
+
+.sketch-offset-popover {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--floating-bg, rgba(var(--glass), 0.95));
+  border: 1px solid var(--floating-border, var(--line-strong));
+  box-shadow: var(--floating-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.sketch-offset-pop-label {
+  color: var(--dim);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sketch-offset-pop-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sketch-offset-pop-field input {
+  width: 78px;
+  padding: 3px 26px 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sketch-offset-pop-field i {
+  position: absolute;
+  right: 7px;
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--dim);
+  pointer-events: none;
+}
+
+.sketch-offset-pop-btn {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.sketch-offset-pop-hint {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* ---------------- Reverse panel collapse/expand & dual tabs ---------------- */
+
+.panel.re-panel-collapsed {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border-right: 0;
+  overflow: visible;
+  position: relative;
+  z-index: 10;
+  background: transparent;
+}
+
+.re-panel-expand-btn {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--floating-bg, var(--panel));
+  border: 1px solid var(--floating-border, var(--line-strong));
+  box-shadow: var(--floating-shadow, 0 4px 14px rgba(0, 0, 0, 0.14));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.re-panel-expand-btn:hover {
+  border-color: var(--shapr-blue, var(--accent));
+  color: var(--shapr-blue, var(--accent));
+}
+
+.re-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.re-panel-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.re-panel-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  color: var(--dim);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.re-panel-collapse-btn:hover {
+  border-color: var(--shapr-blue, var(--accent));
+  color: var(--ink);
+  background: var(--accent-soft);
+}
+
+.re-panel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+.re-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.re-panel-tab:hover:not(.active) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.re-panel-tab.active {
+  background: var(--shapr-blue, var(--accent));
+  color: #ffffff;
+}
+
+.re-panel-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.re-panel-tab.active .re-panel-tab-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* ---------------- Sketch bottom bar quick Finish button ---------------- */
+
+.sketch-bottom-finish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 13px;
+  margin-left: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--shapr-blue, var(--accent));
+  background: var(--shapr-blue, var(--accent));
+  color: #ffffff;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shapr-blue, var(--accent)) 32%, transparent);
+  transition: filter 110ms ease, transform 90ms ease, box-shadow 110ms ease;
+}
+
+.sketch-bottom-finish:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--shapr-blue, var(--accent)) 42%, transparent);
+}
+
+.sketch-bottom-finish:active {
+  transform: translateY(0.5px);
+}
+
+/* ---------------- 3D Idle bottom floating solid modeling dock ---------------- */
+
+.rev-dock-wrap {
+  bottom: 58px;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.rev-dock-wrap.radial-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+}
+
+.rev-dock-wrap.radial-hidden * {
+  pointer-events: none;
+}
+
+.rev-dock-bar .sketch-bottom-btn {
+  min-width: 40px;
+  padding: 4px 5px;
+}
+
+.rev-dock-bar .sketch-bottom-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.rev-dock-popover {
+  pointer-events: auto;
+  border-radius: 13px;
+  background: var(--floating-bg, rgba(var(--glass), 0.96));
+  border: 1px solid var(--floating-border, var(--line-strong));
+  box-shadow: var(--floating-shadow, 0 8px 24px rgba(0, 0, 0, 0.22));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--ink);
+}
+
+.rev-dock-plane-popover {
+  align-self: flex-start;
+  min-width: 220px;
+  max-width: 300px;
+  padding: 6px;
+}
+
+.rev-dock-popover-head {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid var(--floating-border, var(--line));
+  margin-bottom: 4px;
+}
+
+.rev-dock-plane-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.rev-dock-plane-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.rev-dock-plane-item:hover {
+  background: color-mix(in srgb, var(--shapr-blue, var(--accent)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--shapr-blue, var(--accent)) 35%, transparent);
+  color: var(--shapr-blue, var(--accent));
+}
+
+.rev-dock-plane-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rev-dock-plane-group {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--dim);
 }

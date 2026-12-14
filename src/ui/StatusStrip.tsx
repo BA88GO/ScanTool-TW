@@ -13,8 +13,10 @@ import { progressPhaseText, useTaskActivity } from '../state/taskActivity'
 import { useDeviation } from '../state/deviationStore'
 import { useThickness } from '../state/thicknessStore'
 import { useFlat } from '../state/flatStore'
+import { useT } from '../i18n'
 
 export function StatusStrip() {
+  const { t } = useT()
   const busy = useStore((s) => s.busy)
   const errorText = useStore((s) => s.errorText)
   const statusText = useStore((s) => s.statusText)
@@ -83,16 +85,16 @@ export function StatusStrip() {
       <button
         className="stripimprint"
         onClick={() => openImprint(true)}
-        title="基於開源專案 CNCKitchen/ScanRuler 改製，採 GNU AGPL-3.0-only 授權"
+        title={t('coord.status.imprintTitle')}
       >
-        關於<span className="ltxt"> · 基於 CNCKitchen/ScanRuler 改製 (GNU AGPL-3.0-only)</span>
+        {t('coord.status.about')}<span className="ltxt">{t('coord.status.imprintSuffix')}</span>
       </button>
       <a
         href="https://github.com/CNCKitchen/ScanRuler"
         target="_blank"
         rel="noreferrer"
         data-test="local-note"
-        title="基於開源專案 CNCKitchen/ScanRuler 改製，採 GNU AGPL-3.0-only 授權"
+        title={t('coord.status.imprintTitle')}
       >
         {agentConnected ? (
           <>

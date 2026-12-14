@@ -10,12 +10,14 @@ import type { WorldAxis } from '../core/section/frame'
 import { SceneManager, type GripSide, type PickHit } from '../viewer/SceneManager'
 import { FitButton } from './FitButton'
 import { ProjectionButton } from './ProjectionButton'
+import { ViewCube } from './ViewCube'
 
 export function Viewer({
   onReady,
   onPick,
   onHover,
   onElementPick,
+  onEmptyClick,
   onWorldPlanePick,
   onPaintChange,
   onExtendDrag,
@@ -25,7 +27,9 @@ export function Viewer({
   onHover?: (hit: PickHit | null) => void
   /** A click that landed on an existing element while element picking is
    *  on, with where the click was in client pixels. */
-  onElementPick?: (id: number, clientX: number, clientY: number) => void
+  onElementPick?: (id: number, clientX: number, clientY: number, additive?: boolean) => void
+  /** A click on empty background space in the 3D viewport. */
+  onEmptyClick?: () => void
   /** A click on one of the coordinate planes offered to a section. */
   onWorldPlanePick?: (axis: WorldAxis) => void
   /** A brush stroke ended, with this many vertices marked in total. */
@@ -43,6 +47,8 @@ export function Viewer({
   hoverRef.current = onHover
   const elementPickRef = useRef(onElementPick)
   elementPickRef.current = onElementPick
+  const emptyClickRef = useRef(onEmptyClick)
+  emptyClickRef.current = onEmptyClick
   const worldPlaneRef = useRef(onWorldPlanePick)
   worldPlaneRef.current = onWorldPlanePick
   const paintRef = useRef(onPaintChange)
@@ -56,6 +62,7 @@ export function Viewer({
   // this catch that exception would take down the whole React tree and leave
   // a bare grey page, which is indistinguishable from a hung app.
   const [webglError, setWebglError] = useState<string | null>(null)
+  const [sceneInstance, setSceneInstance] = useState<SceneManager | null>(null)
 
   useEffect(() => {
     let scene: SceneManager
@@ -68,20 +75,24 @@ export function Viewer({
     }
     scene.onPick = (hit) => pickRef.current(hit)
     scene.onHover = (hit) => hoverRef.current?.(hit)
-    scene.onElementPick = (id, x, y) => elementPickRef.current?.(id, x, y)
+    scene.onElementPick = (id, x, y, additive) => elementPickRef.current?.(id, x, y, additive)
+    scene.onEmptyClick = () => emptyClickRef.current?.()
     scene.onWorldPlanePick = (axis) => worldPlaneRef.current?.(axis)
     scene.onPaintChange = (count) => paintRef.current?.(count)
     scene.onExtendDrag = (side, delta, phase) => extendRef.current?.(side, delta, phase)
     sceneRef.current = scene
+    setSceneInstance(scene)
     readyRef.current(scene)
     return () => {
       sceneRef.current = null
+      setSceneInstance(null)
       scene.dispose()
     }
   }, [])
 
   return (
     <div className="viewport" ref={containerRef}>
+      {webglError === null && <ViewCube scene={sceneInstance} />}
       {webglError === null && <FitButton onFit={() => sceneRef.current?.fitToView()} />}
       {webglError === null && <ProjectionButton />}
       {webglError !== null && (

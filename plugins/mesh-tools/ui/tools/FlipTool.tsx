@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useMark } from '../../../../src/state/markStore'
 import { useStore } from '../../../../src/state/store'
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { MarkTools } from '../../../../src/ui/MarkTools'
 import { useMeshTools } from '../../state/meshStore'
@@ -22,6 +23,7 @@ export function FlipTool({
   onFlip: (scope: FlipScope) => void
   onClear: () => void
 }) {
+  const { t } = useT()
   const marked = useMark((s) => s.count)
   const editing = useMeshTools((s) => s.editing)
   const backfaces = useStore((s) => s.showBackfaces)
@@ -35,7 +37,7 @@ export function FlipTool({
     editing && asked === scope ? (
       <>
         <span className="spinner" />
-        反轉中...
+        {t('mesh.flip.flipping')}
       </>
     ) : (
       text
@@ -44,18 +46,25 @@ export function FlipTool({
   return (
     <div className="group" data-test="flip-tool">
       <div className="sec-head">
-        反轉法線
-        <InfoDot title="反轉法線方向">
+        {t('mesh.flip.title')}
+        <InfoDot title={t('mesh.flip.infoTitle')}>
           <p>
-            三角形頂點繞序決定表面朝外或朝內；壁厚分析、法向偏移、抽殼與布林運算皆仰賴正確法線方向。開啟視角列的<b>背面著色</b>可立即辨識朝向錯誤的面片。
+            {t('mesh.flip.info1Pre')}
+            <b>{t('mesh.flip.backfaces')}</b>
+            {t('mesh.flip.info1Post')}
           </p>
           <p>
-            <b>反轉全部</b>會翻轉整個零件；<b>反轉標記</b>則僅翻轉標記區域。按 <b>Ctrl+Z</b> 可復原。
+            <b>{t('mesh.flip.flipAll')}</b>
+            {t('mesh.flip.info2Mid1')}
+            <b>{t('mesh.flip.flipMarked')}</b>
+            {t('mesh.flip.info2Mid2')}
+            <b>Ctrl+Z</b>
+            {t('mesh.flip.info2Post')}
           </p>
         </InfoDot>
       </div>
 
-      <MarkTools escapeNote="標記將保留至執行反轉或清除為止。" onClear={onClear} />
+      <MarkTools escapeNote={t('mesh.flip.escapeNote')} onClear={onClear} />
 
       <div className="toolrow">
         <button
@@ -66,26 +75,28 @@ export function FlipTool({
           data-confirm={1}
           disabled={!ready || busy || marked === 0}
           onClick={() => flip('marked')}
-          title="翻轉已標記區域的三角面法線"
+          title={t('mesh.flip.flipMarkedTitle')}
         >
-          {label('marked', '反轉標記')}
+          {label('marked', t('mesh.flip.flipMarked'))}
         </button>
         <button
           className={marked > 0 ? undefined : 'primary'}
           data-test="flip-all"
           disabled={!ready || busy}
           onClick={() => flip('all')}
-          title="翻轉整個零件的所有三角面法線"
+          title={t('mesh.flip.flipAllTitle')}
         >
-          {label('all', '反轉全部')}
+          {label('all', t('mesh.flip.flipAll'))}
         </button>
       </div>
       {ready && marked === 0 && !editing && (
-        <p className="hint">請以框選、筆刷或套索標記朝向錯誤的區域，或直接反轉全部。</p>
+        <p className="hint">{t('mesh.flip.markHint')}</p>
       )}
       {ready && !backfaces && (
         <p className="hint" data-test="flip-backfaces-hint">
-          建議在下方視角列的掃描選單中開啟<b>背面著色</b>，以檢視表面法線朝向。
+          {t('mesh.flip.backfacesHintPre')}
+          <b>{t('mesh.flip.backfaces')}</b>
+          {t('mesh.flip.backfacesHintPost')}
         </p>
       )}
     </div>

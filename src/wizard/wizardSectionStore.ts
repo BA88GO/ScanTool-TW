@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import type { Section } from '../state/sectionModel'
 import { extractSection2D, type Section2DData } from './sectionGeometry'
+import type { ExportCurveMode } from './splineFitter'
 
 interface WizardSectionState {
   /** 已細修過的剖面 2D 幾何資料，以 section.id 為鍵 */
@@ -13,6 +14,12 @@ interface WizardSectionState {
   uncheckedIds: Record<number, true>
   /** 正在 SectionEditorModal 開啟細修的剖面 ID（null 表示關閉） */
   editingSectionId: number | null
+  /** 剖面匯出零件外型模式：'sharp'（方正機械件／保角精簡，預設）、'spline'（有機弧面件／平滑曲線）或 'polyline'（原始折線） */
+  exportCurveMode: ExportCurveMode
+  /** 平滑曲線模式之平滑強度／簡化公差（單位 mm，範圍 0.1～1.5，預設 0.4） */
+  splineToleranceMm: number
+  /** 保角精簡折線模式之 RDP 簡化公差（單位 mm，範圍 0.00～0.50，預設 0.08；0 時跳過簡化） */
+  sharpToleranceMm: number
 
   openEditor: (id: number) => void
   closeEditor: () => void
@@ -20,6 +27,9 @@ interface WizardSectionState {
   clearEdited: (id: number) => void
   toggleChecked: (id: number) => void
   setAllChecked: (ids: readonly number[], checked: boolean) => void
+  setExportCurveMode: (mode: ExportCurveMode) => void
+  setSplineToleranceMm: (tol: number) => void
+  setSharpToleranceMm: (tol: number) => void
   pruneMissing: (validIds: readonly number[]) => void
   resetAll: () => void
 }
@@ -28,6 +38,9 @@ export const useWizardSections = create<WizardSectionState>()((set) => ({
   editedById: {},
   uncheckedIds: {},
   editingSectionId: null,
+  exportCurveMode: 'sharp',
+  splineToleranceMm: 0.4,
+  sharpToleranceMm: 0.08,
 
   openEditor: (id) => set({ editingSectionId: id }),
   closeEditor: () => set({ editingSectionId: null }),
@@ -59,6 +72,18 @@ export const useWizardSections = create<WizardSectionState>()((set) => ({
       const next: Record<number, true> = {}
       for (const id of ids) next[id] = true
       return { uncheckedIds: next }
+    }),
+
+  setExportCurveMode: (mode) => set({ exportCurveMode: mode }),
+
+  setSplineToleranceMm: (tol) =>
+    set({
+      splineToleranceMm: Math.max(0.1, Math.min(1.5, Math.round(tol * 100) / 100)),
+    }),
+
+  setSharpToleranceMm: (tol) =>
+    set({
+      sharpToleranceMm: Math.max(0, Math.min(0.5, Math.round(tol * 100) / 100)),
     }),
 
   pruneMissing: (validIds) =>

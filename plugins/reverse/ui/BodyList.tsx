@@ -15,13 +15,17 @@
 // the body into the Move or takes it out.
 
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { type I18nParams, type Lang, useT } from '../../../src/i18n'
 import { bodiesOfPick, bodiesWithin, commonFolder, folderOf, folderPath, foldersWithin, moveInto, NO_PICK, outermost, type BodyFolder, type FolderMove, type ListPick } from '../core/bodyFolders'
 import { BODY_SWATCHES, bodyColor, reEditorOpen, selectionItems, useReverse, type BodyInfo } from '../state/reStore'
 import { useLength } from '../../../src/app/useUnits'
+import { useShell } from '../../../src/state/shellStore'
+import { useStore } from '../../../src/state/store'
 import { Icon } from '../../../src/ui/icons'
 import { ShowAllButton } from '../../../src/ui/ShowAllButton'
 import { KeyIcon } from './reIcons'
 import { useDismiss } from '../../../src/ui/useDismiss'
+import { formatBodyNameZh } from './formatCadErrorZh'
 
 /** How far in a row stands for each component it is in, px. */
 const INDENT_PX = 14
@@ -71,14 +75,20 @@ function pickOf(keys: readonly RowKey[]): ListPick {
 
 /** What a pick is, in words: "Shaft", "Drive", "3 bodies", "2 bodies and
  *  a component". */
-function pickWords(pick: ListPick, bodies: readonly BodyInfo[], folders: readonly BodyFolder[]): string {
+function pickWords(pick: ListPick, bodies: readonly BodyInfo[], folders: readonly BodyFolder[], t: (key: string, params?: I18nParams) => string, lang: Lang): string {
   if (pick.bodies.length + pick.folders.length === 1) {
-    return pick.bodies.length === 1 ? (bodies.find((b) => b.id === pick.bodies[0])?.name ?? 'Body') : (folders.find((f) => f.id === pick.folders[0])?.name ?? 'Component')
+    if (pick.bodies.length === 1) {
+      const raw = bodies.find((b) => b.id === pick.bodies[0])?.name
+      return raw ? (lang === 'en' ? raw : (formatBodyNameZh(raw) ?? raw)) : t('rev.body.singleFallback')
+    }
+    return folders.find((f) => f.id === pick.folders[0])?.name ?? t('rev.body.groupFallback')
   }
-  const n = (count: number, one: string, many: string) => (count === 0 ? '' : count === 1 ? `a ${one}` : `${count} ${many}`)
-  const parts = [n(pick.bodies.length, 'body', 'bodies'), n(pick.folders.length, 'component', 'components')].filter(Boolean)
-  const text = parts.join(' and ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
+  const parts = [
+    pick.bodies.length > 0 ? (pick.bodies.length === 1 ? t('rev.body.oneBody') : t('rev.body.nBodies', { count: pick.bodies.length })) : '',
+    pick.folders.length > 0 ? (pick.folders.length === 1 ? t('rev.body.oneGroup') : t('rev.body.nGroups', { count: pick.folders.length })) : '',
+  ].filter(Boolean)
+  const text = parts.join(t('rev.body.listSep'))
+  return lang === 'en' ? text.charAt(0).toUpperCase() + text.slice(1) : text
 }
 
 interface MenuItem {
@@ -95,6 +105,7 @@ interface MenuItem {
  * right-click menu of the rows.
  */
 export function BodyList({ bodies, children }: { bodies: BodyInfo[]; children?: ReactNode }) {
+  const { t, lang } = useT()
   const re = useReverse
   const folders = useReverse((s) => s.bodyFolders)
   const closed = useReverse((s) => s.closedFolders)
@@ -174,13 +185,13 @@ export function BodyList({ bodies, children }: { bodies: BodyInfo[]; children?: 
     onDragStart: (e: DragEvent) => {
       const many = !move && pickedKeys.has(key) && pickCount > 1
       const what: FolderMove = many ? outermost(folders, listPick) : own
-      e.dataTransfer.setData('text/plain', many ? pickWords(listPick, bodies, folders) : label)
+      e.dataTransfer.setData('text/plain', many ? pickWords(listPick, bodies, folders, t, lang) : label)
       e.dataTransfer.effectAllowed = 'move'
       // Several rows go as one picture that says how many.
       if (many) {
         const ghost = document.createElement('div')
         ghost.className = 'bodydrag'
-        ghost.textContent = pickWords(listPick, bodies, folders)
+        ghost.textContent = pickWords(listPick, bodies, folders, t, lang)
         document.body.appendChild(ghost)
         e.dataTransfer.setDragImage(ghost, 14, 12)
         setTimeout(() => ghost.remove(), 0)
@@ -291,16 +302,27 @@ export function BodyList({ bodies, children }: { bodies: BodyInfo[]; children?: 
       }}
     >
       <div className="g-label">
-        <span>Bodies</span>
+        <span>{t('rev.body.heading')}</span>
+        <button
+          className="x newfolder"
+          data-test="body-list-new-plane"
+          title={t('rev.body.newPlaneTitle')}
+          onClick={() => {
+            useShell.getState().setWorkspace('elements')
+            useStore.getState().startDraft('plane')
+          }}
+        >
+          {t('rev.body.newPlane')}
+        </button>
         {bodies.length > 0 && (
           <button
             className="x newfolder"
             data-test="body-folder-new"
-            title={pickCount > 0 && !move ? `A new component holding ${pickWords(listPick, bodies, folders).toLowerCase()} — a folder to sort bodies into` : "A new component — a folder to sort bodies into, an assembly's parts by what they make up: drag bodies onto it, or pick rows first to put them in"}
+            title={pickCount > 0 && !move ? t('rev.body.newGroupWithTitle', { what: lang === 'en' ? pickWords(listPick, bodies, folders, t, lang).toLowerCase() : pickWords(listPick, bodies, folders, t, lang) }) : t('rev.body.newGroupTitle')}
             onClick={newFolder}
           >
             <KeyIcon name="component" size={13} />
-            Component
+            {t('rev.body.group')}
           </button>
         )}
         {bodies.length > 0 && <ShowAllButton anyVisible={bodies.some((b) => b.visible)} what="bodies" testId="bodies-show-all" onSet={(v) => re.getState().setAllBodiesVisible(v)} />}
@@ -310,38 +332,38 @@ export function BodyList({ bodies, children }: { bodies: BodyInfo[]; children?: 
       {rows}
       {dragging && accepts(null) && (
         <div className={'bodydrop' + (dropAt === null ? ' on' : '')} data-test="body-drop-top" {...dropOn(null)}>
-          Drop here to take it out of its component
+          {t('rev.body.dropTop')}
         </div>
       )}
       {move && bodies.length > 1 && (
         <p className="hint" data-test="body-list-move-hint">
-          Click rows to put bodies into the Move or take them out — a component's row all of its bodies; Shift+click puts in every row up to it.
+          {t('rev.body.moveHint')}
         </p>
       )}
       {!move && pickCount > 0 && (
         <div className="bodysel" data-test="body-selection">
-          <span data-test="body-selection-words">{pickWords(listPick, bodies, folders)}</span>
-          <button data-test="body-selection-move" disabled={pickedBodies.length === 0 || editorOpen} title={editorOpen ? 'Finish what is open first' : 'Move and turn these bodies together — or copies of them — by the gizmo or by numbers'} onClick={() => re.getState().startFeature('moveBody', { bodies: pickedBodies })}>
+          <span data-test="body-selection-words">{pickWords(listPick, bodies, folders, t, lang)}</span>
+          <button data-test="body-selection-move" disabled={pickedBodies.length === 0 || editorOpen} title={editorOpen ? t('rev.common.finishOpenFirst') : t('rev.body.moveTitle')} onClick={() => re.getState().startFeature('moveBody', { bodies: pickedBodies })}>
             <KeyIcon name="moveBody" size={14} />
-            Move
+            {t('rev.body.move')}
           </button>
-          <button data-test="body-selection-component" title="Put what is picked into a new component" onClick={newFolder}>
+          <button data-test="body-selection-component" title={t('rev.body.groupSelTitle')} onClick={newFolder}>
             <KeyIcon name="component" size={14} />
-            Component
+            {t('rev.body.group')}
           </button>
           {pickedBodies.length > 0 && pickedBodies.length < bodies.length && (
-            <button data-test="body-selection-isolate" title={alone ? 'Show every body again' : 'Hide every body but these'} onClick={() => (alone ? re.getState().setAllBodiesVisible(true) : isolateBodies(pickedBodies))}>
-              {alone ? 'Show all' : 'Hide others'}
+            <button data-test="body-selection-isolate" title={alone ? t('rev.body.showAllTitle') : t('rev.body.hideOthersTitle')} onClick={() => (alone ? re.getState().setAllBodiesVisible(true) : isolateBodies(pickedBodies))}>
+              {alone ? t('rev.body.showAll') : t('rev.body.hideOthers')}
             </button>
           )}
-          <button className="x" data-test="body-selection-clear" title="Let the rows go (Escape)" onClick={() => re.getState().setListSelection(NO_PICK)}>
+          <button className="x" data-test="body-selection-clear" title={t('rev.body.clearSelTitle')} onClick={() => re.getState().setListSelection(NO_PICK)}>
             ✕
           </button>
         </div>
       )}
       {bodies.length > 0 && (
         <p className="hint">
-          Drawn solid, the scan a see-through veil over them. The view bar's Opaque key turns that round; its Scan key puts the scan away, its Bodies key the bodies — the map staying on the scan. Ctrl+click or Shift+click rows to pick several, and drag them onto a component to put them in; right-click a row for more.
+          {t('rev.body.listHint')}
         </p>
       )}
       {menu && <BodyMenu at={menu} bodies={bodies} folders={folders} editorOpen={editorOpen} setNaming={setNaming} close={() => setMenu(null)} />}
@@ -462,11 +484,13 @@ function FolderRow({
  *  renamed by a double click, as the STEP file names the part; what it
  *  holds, and its eye. A name or a colour given is one undo step. */
 function BodyRow({ body: b, depth, onPick, onMenu, rowEvents, ...m }: RowMarks & { body: BodyInfo; depth: number; onPick: (e: MouseEvent) => void; onMenu: (x: number, y: number) => void; rowEvents: RowEvents }) {
+  const { t, lang } = useT()
   const re = useReverse
   const own = useReverse((s) => s.bodyStyles[b.id])
   const len = useLength()
   const [naming, setNaming] = useState(false)
   const [painting, setPainting] = useState(false)
+  const bodyLabel = lang === 'en' ? b.name : (formatBodyNameZh(b.name) ?? b.name)
   const name = (text: string) => {
     re.getState().setBodyStyle(b.id, { name: text })
     setNaming(false)
@@ -494,14 +518,14 @@ function BodyRow({ body: b, depth, onPick, onMenu, rowEvents, ...m }: RowMarks &
         {...rowEvents}
         draggable={!naming}
       >
-        <button className="dot swatchkey" data-test="body-color" style={{ background: b.color ?? bodyColor(b.id) }} aria-expanded={painting} aria-label={`Colour of ${b.name}`} title="Colour the body — the STEP file carries it" onClick={() => setPainting(!painting)} />
+        <button className="dot swatchkey" data-test="body-color" style={{ background: b.color ?? bodyColor(b.id) }} aria-expanded={painting} aria-label={t('rev.body.colorOfAria', { name: bodyLabel })} title={t('rev.body.colorTitle')} onClick={() => setPainting(!painting)} />
         {naming ? (
           <input
             className="name rename"
             data-test="body-name-input"
             autoFocus
             defaultValue={own?.name ?? b.name}
-            placeholder="Name"
+            placeholder={t('rev.body.namePlaceholder')}
             onKeyDown={(e) => {
               e.stopPropagation()
               if (e.key === 'Enter') name(e.currentTarget.value)
@@ -510,24 +534,24 @@ function BodyRow({ body: b, depth, onPick, onMenu, rowEvents, ...m }: RowMarks &
             onBlur={(e) => name(e.currentTarget.value)}
           />
         ) : (
-          <span className="name" data-test="body-name" title="Double-click to name the body — the name it has in a STEP file; cleared, it is Solid n again" onDoubleClick={() => setNaming(true)}>
-            {b.name}
+          <span className="name" data-test="body-name" title={t('rev.body.renameTitle')} onDoubleClick={() => setNaming(true)}>
+            {bodyLabel}
           </span>
         )}
-        <b title={`${b.faces} faces · ${b.triangles.toLocaleString('en-US')} triangles drawn`}>
-          {b.surface ? 'surface' : b.closed ? len.vol(b.volume, 1) : '⚠ open'}
+        <b title={t('rev.body.facesTrianglesTitle', { faces: b.faces, triangles: b.triangles.toLocaleString('en-US') })}>
+          {b.surface ? t('rev.body.surface') : b.closed ? len.vol(b.volume, 1) : t('rev.body.open')}
         </b>
-        <button className={'x eye' + (b.visible ? '' : ' off')} data-test="body-visible" title={b.visible ? 'Hide the body' : 'Show the body'} onClick={() => re.getState().toggleBodyVisible(b.id)}>
+        <button className={'x eye' + (b.visible ? '' : ' off')} data-test="body-visible" title={b.visible ? t('rev.body.hideBody') : t('rev.body.showBody')} onClick={() => re.getState().toggleBodyVisible(b.id)}>
           <Icon name={b.visible ? 'eye' : 'eyeOff'} size={14} />
         </button>
       </div>
       {painting && (
-        <div className="swatches" role="radiogroup" aria-label={`Colour of ${b.name}`} data-test="body-swatches" style={{ paddingLeft: 18 + depth * INDENT_PX }}>
+        <div className="swatches" role="radiogroup" aria-label={t('rev.body.colorOfAria', { name: bodyLabel })} data-test="body-swatches" style={{ paddingLeft: 18 + depth * INDENT_PX }}>
           {BODY_SWATCHES.map((sw) => (
             <button key={sw.name} role="radio" aria-checked={own?.color === sw.color} className={own?.color === sw.color ? 'on' : undefined} style={{ background: sw.color }} title={sw.name[0].toUpperCase() + sw.name.slice(1)} aria-label={sw.name} data-test="body-swatch" onClick={() => paint(sw.color)} />
           ))}
-          <button className="auto" role="radio" aria-checked={!own?.color} data-test="body-swatch-auto" title="The colour the body had — by the feature that made it" onClick={() => paint(null)}>
-            Auto
+          <button className="auto" role="radio" aria-checked={!own?.color} data-test="body-swatch-auto" title={t('rev.body.autoColorTitle')} onClick={() => paint(null)}>
+            {t('rev.body.auto')}
           </button>
         </div>
       )}
@@ -538,11 +562,11 @@ function BodyRow({ body: b, depth, onPick, onMenu, rowEvents, ...m }: RowMarks &
 /** What a right click offers for the rows picked: Hide others, a Move of
  *  their bodies, a component of them, a move into another; for one
  *  component also a component inside it, its name and its removal. */
-function menuItems(pick: ListPick, bodies: readonly BodyInfo[], folders: readonly BodyFolder[], editorOpen: boolean, setNaming: (id: number | null) => void): MenuItem[] {
+function menuItems(pick: ListPick, bodies: readonly BodyInfo[], folders: readonly BodyFolder[], editorOpen: boolean, setNaming: (id: number | null) => void, t: (key: string, params?: I18nParams) => string, lang: Lang): MenuItem[] {
   const re = useReverse.getState
   const items: MenuItem[] = []
   const ids = [...bodiesOfPick(folders, pick)].filter((id) => bodies.some((b) => b.id === id))
-  const words = pickWords(pick, bodies, folders)
+  const words = pickWords(pick, bodies, folders, t, lang)
   const oneFolder = pick.bodies.length === 0 && pick.folders.length === 1 ? folders.find((f) => f.id === pick.folders[0]) : undefined
   if (ids.length > 0 && ids.length < bodies.length) {
     items.push(
@@ -584,10 +608,11 @@ function menuItems(pick: ListPick, bodies: readonly BodyInfo[], folders: readonl
 /** The menu of the rows picked, where the right click was: a click on an
  *  item, outside it, Escape or a scroll closes it. */
 function BodyMenu({ at, bodies, folders, editorOpen, setNaming, close }: { at: { x: number; y: number; pick: ListPick }; bodies: readonly BodyInfo[]; folders: readonly BodyFolder[]; editorOpen: boolean; setNaming: (id: number | null) => void; close: () => void }) {
+  const { t, lang } = useT()
   // Escape closes the menu and goes no further: the workspace's own Escape
   // would let the rows picked go with it.
   useDismiss(true, close, { outside: '.re-menu' })
-  const items = menuItems(at.pick, bodies, folders, editorOpen, setNaming)
+  const items = menuItems(at.pick, bodies, folders, editorOpen, setNaming, t, lang)
   if (items.length === 0) return null
   // Kept on the screen: opened near the right or bottom edge, it opens
   // leftward or upward.
@@ -595,7 +620,7 @@ function BodyMenu({ at, bodies, folders, editorOpen, setNaming, close }: { at: {
   const top = Math.max(8, Math.min(at.y, window.innerHeight - 12 - (items.length + 1) * 28))
   return (
     <div className="re-menu" role="menu" data-test="body-menu" style={{ left, top }}>
-      <div className="re-menu-head">{pickWords(at.pick, bodies, folders)}</div>
+      <div className="re-menu-head">{pickWords(at.pick, bodies, folders, t, lang)}</div>
       {items.map((item) => (
         <button
           key={item.key}

@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { isWorldAxis, SECTION_REF_KINDS, WORLD_AXES, type SectionRef } from '../../../../src/core/section/frame'
 import { useStore } from '../../../../src/state/store'
 import { useLength } from '../../../../src/app/useUnits'
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { NumberField } from '../../../../src/ui/NumberField'
 import { providersFor } from '../../../../src/ui/RefSelect'
@@ -14,6 +15,7 @@ import { featuresCut, pickingPiece, stretchSetupOf } from '../../app/stretchSetu
 import { useMeshTools } from '../../state/meshStore'
 
 export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: boolean; onStretch: () => void }) {
+  const { t } = useT()
   // Only what the panel reads: the whole store would render it again on
   // every write to it.
   const m = useMeshTools(
@@ -57,21 +59,21 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
   return (
     <div className="group" data-test="stretch-tool">
       <div className="sec-head">
-        局部拉伸
-        <InfoDot title="局部拉伸">
+        {t('mesh.stretch.title')}
+        <InfoDot title={t('mesh.stretch.infoTitle')}>
+          <p>{t('mesh.stretch.info1')}</p>
           <p>
-            沿指定方向於切面位置切開零件並向外推移，自動以截面拉伸填補間隙（例如拉長墊塊或拉開兩孔距而不改變孔徑）；輸入負值則切除對應厚度的區段並縮短零件。
-          </p>
-          <p>
-            點擊零件或拖曳切面箭頭可調整切割位置，再於<b>延伸量</b>輸入拉長或縮短的距離。請避開圓孔等不應變形的特徵。
+            {t('mesh.stretch.info2Pre')}
+            <b>{t('mesh.stretch.amountLabel')}</b>
+            {t('mesh.stretch.info2Post')}
           </p>
         </InfoDot>
       </div>
 
       <label className="field">
-        <span>拉伸方向</span>
+        <span>{t('mesh.stretch.alongLabel')}</span>
         <select data-test="stretch-ref" value={String(m.stretchRef)} disabled={busy} onChange={(e) => m.setStretchRef(parseRef(e.target.value))}>
-          <optgroup label="座標軸">
+          <optgroup label={t('mesh.stretch.axesGroup')}>
             {WORLD_AXES.map((a) => (
               <option key={a} value={a}>
                 {a.toUpperCase()}
@@ -79,7 +81,7 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
             ))}
           </optgroup>
           {options.length > 0 && (
-            <optgroup label="量測元素">
+            <optgroup label={t('mesh.stretch.elementsGroup')}>
               {options.map((el) => (
                 <option key={el.id} value={el.id}>
                   {el.name}
@@ -88,13 +90,13 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
             </optgroup>
           )}
           {!isWorldAxis(m.stretchRef) && !options.some((el) => el.id === m.stretchRef) && (
-            <option value={String(m.stretchRef)}>（原元素已刪除）</option>
+            <option value={String(m.stretchRef)}>{t('mesh.common.deletedElement')}</option>
           )}
         </select>
       </label>
 
       <NumberField
-        label="延伸量"
+        label={t('mesh.stretch.amountLabel')}
         testId="stretch-amount"
         value={m.stretchAmount}
         step={0.1}
@@ -102,30 +104,30 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
         kind="length"
         disabled={busy}
         onCommit={m.setStretchAmount}
-        hint="切割面以外區域向外推移的距離（輸入負值則切除對應厚度並縮短零件）。"
+        hint={t('mesh.stretch.amountHint')}
       />
 
       {pieces && (
         <label className="checkrow" data-test="stretch-piece">
           <input type="checkbox" checked={piece} disabled={busy} onChange={(e) => m.setStretchScope(e.target.checked ? 'piece' : 'all')} />
-          <span>僅拉伸點選的分枝區段</span>
+          <span>{t('mesh.stretch.onlyPiece')}</span>
         </label>
       )}
       {waiting && (
         <p className="hint" data-test="stretch-pick-hint">
-          請在零件上點擊要拉伸的分枝區段位置。
+          {t('mesh.stretch.pickPieceHint')}
         </p>
       )}
 
       {report && axisName && (
         <div className="kv" data-test="stretch-cut">
-          <span className="name">切面位置（{axisName}）</span>
+          <span className="name">{t('mesh.stretch.cutAt', { axis: axisName })}</span>
           <b>{len.fmt(at, 2)}</b>
         </div>
       )}
       {report && axisName && reachBefore !== null && reachAfter !== null && (
         <div className="kv" data-test="stretch-reach">
-          <span className="name">沿 {axisName} 總長</span>
+          <span className="name">{t('mesh.stretch.partAlong', { axis: axisName })}</span>
           <b>
             {len.fmt(reachBefore, 2)} → {len.fmt(reachAfter, 2)}
           </b>
@@ -133,7 +135,16 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
       )}
       {outOfRound.length > 0 && (
         <p className="warnnote" data-test="stretch-features">
-          {m.stretchAmount < 0 ? '切除區段經過' : '切面穿過'} {outOfRound.join('、')}：會導致特徵失圓變形，建議避開以維持原始尺寸。
+          {t(
+            m.stretchAmount < 0
+              ? outOfRound.length === 1
+                ? 'mesh.stretch.featuresSlabOne'
+                : 'mesh.stretch.featuresSlabMany'
+              : outOfRound.length === 1
+                ? 'mesh.stretch.featuresCutOne'
+                : 'mesh.stretch.featuresCutMany',
+            { features: outOfRound.join(t('mesh.stretch.featureJoin')) },
+          )}
         </p>
       )}
       {m.stretchError && (
@@ -152,15 +163,15 @@ export function StretchTool({ ready, busy, onStretch }: { ready: boolean; busy: 
         {m.editing ? (
           <>
             <span className="spinner" />
-            拉伸中...
+            {t('mesh.stretch.stretching')}
           </>
         ) : (
-          '套用局部拉伸'
+          t('mesh.stretch.run')
         )}
       </button>
       {ready && report && m.stretchAmount === 0 && !waiting && (
         <p className="hint" data-test="stretch-hint">
-          切面已標示於零件上。點擊零件或拖曳切面箭頭調整位置，再輸入延伸量。
+          {t('mesh.stretch.readyHint')}
         </p>
       )}
     </div>

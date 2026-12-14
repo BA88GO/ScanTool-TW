@@ -5,6 +5,7 @@
 
 import type { Section } from '../state/sectionModel'
 import { isShadow } from '../state/sectionModel'
+import { t } from '../i18n'
 
 export interface Vec2D {
   x: number
@@ -545,14 +546,198 @@ export interface PolylineChain {
   closed: boolean
 }
 
-/** 將純線段集合串接成最大連續折線（遇到分岔點度數 > 2 即切分） */
+function polylineArcLength(pts: readonly Vec2D[]): number {
+  let len = 0
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+  }
+  return len
+}
+
+/**
+ * 僅針對開放折線的「真正端點」進行漸進式縫合與閉合（絕不干擾折線內部短邊頂點）：
+ * - 先優先接合距離 <= 1e-4 mm 的分岔共點（兩條長鏈優先互接，避免誤接短毛刺）。
+ * - 再依最近距離縫合小缺口（<= maxGapMm），並在首尾距離 <= closeTol 時標記為閉合迴路。
+ */
+export function stitchPolylineChains(
+  chains: readonly PolylineChain[],
+  maxGapMm: number,
+  maxSelfCloseGapMm = maxGapMm,
+): PolylineChain[] {
+  const closedOut: PolylineChain[] = []
+  const openPts: Vec2D[][] = []
+  const openLens: number[] = []
+
+  for (const ch of chains) {
+    if (ch.closed) {
+      closedOut.push({ points: ch.points.map((p) => ({ ...p })), closed: true })
+    } else if (ch.points.length >= 2) {
+      const pts = ch.points.map((p) => ({ ...p }))
+      openPts.push(pts)
+      openLens.push(polylineArcLength(pts))
+    }
+  }
+
+  const closeOpenAt = (idx: number) => {
+    const pts = openPts[idx]
+    const first = pts[0]
+    const last = pts[pts.length - 1]
+    if (Math.hypot(last.x - first.x, last.y - first.y) > 1e-9) {
+      pts.push({ ...first })
+    } else {
+      pts[pts.length - 1] = { ...first }
+    }
+    closedOut.push({ points: pts, closed: true })
+    openPts.splice(idx, 1)
+    openLens.splice(idx, 1)
+  }
+
+  const EXACT_TOL = 1e-4
+
+  while (openPts.length > 0) {
+    // 尋找最佳跨鏈接合候選
+    let bestJoin: {
+      i: number
+      j: number
+      revA: boolean
+      revB: boolean
+      dist: number
+      exact: boolean
+      minLen: number
+    } | null = null
+
+    for (let i = 0; i < openPts.length; i++) {
+      const a = openPts[i]
+      const aS = a[0]
+      const aE = a[a.length - 1]
+      const lenA = openLens[i]
+      for (let j = i + 1; j < openPts.length; j++) {
+        const b = openPts[j]
+        const bS = b[0]
+        const bE = b[b.length - 1]
+        const lenB = openLens[j]
+
+        const combos: [number, boolean, boolean][] = [
+          [Math.hypot(aE.x - bS.x, aE.y - bS.y), false, false],
+          [Math.hypot(aE.x - bE.x, aE.y - bE.y), false, true],
+          [Math.hypot(aS.x - bS.x, aS.y - bS.y), true, false],
+          [Math.hypot(aS.x - bE.x, aS.y - bE.y), true, true],
+        ]
+
+        let bestD = Infinity
+        let bestRevA = false
+        let bestRevB = false
+        for (const [d, rA, rB] of combos) {
+          if (d < bestD) {
+            bestD = d
+            bestRevA = rA
+            bestRevB = rB
+          }
+        }
+        if (bestD > maxGapMm) continue
+
+        const exact = bestD <= EXACT_TOL
+        const minLen = Math.min(lenA, lenB)
+        if (!bestJoin) {
+          bestJoin = { i, j, revA: bestRevA, revB: bestRevB, dist: bestD, exact, minLen }
+        } else if (exact && !bestJoin.exact) {
+          bestJoin = { i, j, revA: bestRevA, revB: bestRevB, dist: bestD, exact, minLen }
+        } else if (exact && bestJoin.exact) {
+          if (minLen > bestJoin.minLen + 1e-6 || (Math.abs(minLen - bestJoin.minLen) <= 1e-6 && bestD < bestJoin.dist)) {
+            bestJoin = { i, j, revA: bestRevA, revB: bestRevB, dist: bestD, exact, minLen }
+          }
+        } else if (!exact && !bestJoin.exact && bestD < bestJoin.dist) {
+          bestJoin = { i, j, revA: bestRevA, revB: bestRevB, dist: bestD, exact, minLen }
+        }
+      }
+    }
+
+    // 尋找最佳自閉合候選（首尾相近且折線至少 3 點）
+    let bestClose: { idx: number; dist: number; exact: boolean; len: number } | null = null
+    for (let i = 0; i < openPts.length; i++) {
+      const pts = openPts[i]
+      if (pts.length < 3) continue
+      const d = Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y)
+      if (d > maxSelfCloseGapMm) continue
+      // 避免把幾乎是直線的短折線強行折成零面積閉合環
+      if (openLens[i] <= Math.max(d * 2.2, EPS)) continue
+      const exact = d <= EXACT_TOL
+      if (!bestClose) {
+        bestClose = { idx: i, dist: d, exact, len: openLens[i] }
+      } else if (exact && !bestClose.exact) {
+        bestClose = { idx: i, dist: d, exact, len: openLens[i] }
+      } else if (exact === bestClose.exact && d < bestClose.dist) {
+        bestClose = { idx: i, dist: d, exact, len: openLens[i] }
+      }
+    }
+
+    if (!bestJoin && !bestClose) break
+
+    const shouldClose =
+      bestClose !== null &&
+      (bestJoin === null ||
+        (bestClose.exact && !bestJoin.exact) ||
+        (bestClose.exact === bestJoin.exact &&
+          (bestClose.exact ? bestClose.len >= bestJoin.minLen : bestClose.dist <= bestJoin.dist)))
+
+    if (shouldClose && bestClose) {
+      closeOpenAt(bestClose.idx)
+      continue
+    }
+
+    if (bestJoin) {
+      const a = bestJoin.revA ? [...openPts[bestJoin.i]].reverse() : openPts[bestJoin.i]
+      const b = bestJoin.revB ? [...openPts[bestJoin.j]].reverse() : openPts[bestJoin.j]
+      const merged = bestJoin.dist <= 1e-5 ? [...a, ...b.slice(1)] : [...a, ...b]
+      openPts[bestJoin.i] = merged
+      openLens[bestJoin.i] = polylineArcLength(merged)
+      openPts.splice(bestJoin.j, 1)
+      openLens.splice(bestJoin.j, 1)
+
+      // 若剛接好的鏈首尾已精確閉合，立即轉為閉合迴路
+      if (merged.length >= 3) {
+        const closeD = Math.hypot(
+          merged[0].x - merged[merged.length - 1].x,
+          merged[0].y - merged[merged.length - 1].y,
+        )
+        if (closeD <= EXACT_TOL && openLens[bestJoin.i] > closeD * 2.2) {
+          closeOpenAt(bestJoin.i)
+        }
+      }
+    }
+  }
+
+  for (const pts of openPts) {
+    closedOut.push({ points: pts, closed: false })
+  }
+  return closedOut
+}
+
+/**
+ * 將純線段集合串接成最大連續折線：
+ * - 第一階段採極嚴格容差（<= 5e-7 mm，小於 EPS=1e-6 mm）建立拓樸鄰接，確保未減面高密度網格的
+ *   大量極短切片邊（< 0.05 mm）絕不會自我塌縮成假分岔點而把封閉輪廓碎裂成上百段開放線。
+ * - 第二階段僅針對剩餘開放折線的真正端點進行 <= tol 的漸進式縫合與閉合。
+ */
 export function buildLineChains(
   lines: readonly LineEntity2D[],
   tol = ENDPOINT_MERGE_TOL,
 ): PolylineChain[] {
   if (lines.length === 0) return []
-  const clusters = clusterEndpoints(lines, tol)
-  // 每個線段對應兩個端點群索引 (u, v)
+
+  const validLines: LineEntity2D[] = []
+  const lineById = new Map<number, LineEntity2D>()
+  for (const l of lines) {
+    if (Math.hypot(l.x2 - l.x1, l.y2 - l.y1) > EPS) {
+      validLines.push(l)
+      lineById.set(l.id, l)
+    }
+  }
+  if (validLines.length === 0) return []
+
+  // 第一階段：嚴格低於最小線段長度（EPS = 1e-6）之精確共點聚類，杜絕短邊誤併
+  const tightTol = Math.min(Math.max(tol, 0), 5e-7)
+  const clusters = clusterEndpoints(validLines, tightTol)
   const segNodes = new Map<number, { u: number; v: number; line: LineEntity2D }>()
   const nodeSegs: number[][] = clusters.map(() => [])
 
@@ -560,7 +745,7 @@ export function buildLineChains(
     for (const ref of clusters[ci].refs) {
       const existing = segNodes.get(ref.entityId)
       if (!existing) {
-        const line = lines.find((l) => l.id === ref.entityId)!
+        const line = lineById.get(ref.entityId)!
         segNodes.set(ref.entityId, {
           u: ref.which === 'start' ? ci : -1,
           v: ref.which === 'end' ? ci : -1,
@@ -575,7 +760,7 @@ export function buildLineChains(
   }
 
   const used = new Set<number>()
-  const chains: PolylineChain[] = []
+  const rawChains: PolylineChain[] = []
 
   const traceFrom = (startNode: number, firstSegId: number) => {
     const pts: Vec2D[] = [{ x: clusters[startNode].x, y: clusters[startNode].y }]
@@ -586,12 +771,12 @@ export function buildLineChains(
       used.add(curSegId)
       const sn = segNodes.get(curSegId)!
       const nextNode = sn.u === curNode ? sn.v : sn.u
-      if (nextNode < 0) break
+      if (nextNode < 0 || nextNode === curNode) break
       pts.push({ x: clusters[nextNode].x, y: clusters[nextNode].y })
       curNode = nextNode
       if (curNode === startNode) {
         // 回到起點 -> 閉合迴圈
-        chains.push({ points: pts, closed: true })
+        rawChains.push({ points: pts, closed: true })
         return
       }
       // 度數 !== 2（端點或分岔點）則停止延伸
@@ -600,7 +785,7 @@ export function buildLineChains(
       curSegId = nextSeg
     }
     if (pts.length >= 2) {
-      chains.push({ points: pts, closed: false })
+      rawChains.push({ points: pts, closed: false })
     }
   }
 
@@ -619,7 +804,51 @@ export function buildLineChains(
     }
   }
 
-  return chains
+  // 第二階段：僅針對剩餘開放折線端點進行 <= tol 的縫合與閉合
+  if (tol > tightTol && rawChains.some((ch) => !ch.closed)) {
+    return stitchPolylineChains(rawChains, tol, tol)
+  }
+  return rawChains
+}
+
+/**
+ * 無損頭尾串接（不做簡化降點）：
+ * 將散裝 2 點線段依極嚴格容差串接為連續折線並縫合開放端點微缺口（<= tol），
+ * 輸出保留所有原始頂點、且相鄰線段共享精確端點座標的連續 LineEntity2D 陣列。
+ */
+export function chainLineEntitiesLossless(
+  entities: readonly SectionEntity2D[],
+  tol = ENDPOINT_MERGE_TOL,
+): SectionEntity2D[] {
+  const lines: LineEntity2D[] = []
+  const others: SectionEntity2D[] = []
+  for (const e of entities) {
+    if (e.kind === 'line') lines.push(e)
+    else others.push({ ...e })
+  }
+  if (lines.length <= 1) return cloneEntities(entities)
+
+  const chains = buildLineChains(lines, tol)
+  const out: SectionEntity2D[] = [...others]
+  for (const ch of chains) {
+    const pts = ch.points
+    if (pts.length < 2) continue
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      if (Math.hypot(b.x - a.x, b.y - a.y) > EPS) {
+        out.push({
+          id: allocEntityId(),
+          kind: 'line',
+          x1: a.x,
+          y1: a.y,
+          x2: b.x,
+          y2: b.y,
+        })
+      }
+    }
+  }
+  return out
 }
 
 function pointToSegDist(p: Vec2D, a: Vec2D, b: Vec2D): number {
@@ -813,8 +1042,18 @@ export function simplifyAndRegularize(
   const out: SectionEntity2D[] = [...keptCurves]
 
   for (const chain of chains) {
-    const pts = chain.points
+    let pts = chain.points
     if (pts.length < 2) continue
+
+    // 0. 清理自交微環與局部回折尖刺（Micro-Loop Killer）
+    if (chain.closed && pts.length >= 4) {
+      const cleanedRing = removeSelfIntersectionsAndSpikes(pts.slice(0, pts.length - 1), true)
+      if (cleanedRing.length < 3) continue
+      pts = [...cleanedRing, { ...cleanedRing[0] }]
+    } else if (!chain.closed && pts.length >= 3) {
+      pts = removeSelfIntersectionsAndSpikes(pts, false)
+      if (pts.length < 2) continue
+    }
 
     // 1. 閉合迴圈優先測試整圓擬合
     if (chain.closed && pts.length >= 9) {
@@ -1106,4 +1345,544 @@ export function entityIntersectsBox(e: SectionEntity2D, box: Bounds2D): boolean 
   }
   // 圓或圓弧：檢查邊界框相交（對框選刪除直覺足夠且無遺漏）
   return true
+}
+
+// ============================================================================
+// 自交微環與回折尖刺清理（Micro-Loop Killer）
+// ============================================================================
+
+/** 計算封閉多邊形有號面積 */
+function polygonSignedArea2D(ring: readonly Vec2D[]): number {
+  const n = ring.length
+  if (n < 3) return 0
+  let sum = 0
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]
+    const b = ring[(i + 1) % n]
+    sum += a.x * b.y - b.x * a.y
+  }
+  return 0.5 * sum
+}
+
+/**
+ * 計算兩線段 AB 與 CD 的嚴格相交點（含端點容差過濾，排除共線或極端點重疊）。
+ * 若相交回傳交點座標，否則回傳 null。
+ */
+function segmentIntersectionStrict(a: Vec2D, b: Vec2D, c: Vec2D, d: Vec2D): Vec2D | null {
+  // 快速包圍盒剔除
+  if (
+    Math.max(a.x, b.x) < Math.min(c.x, d.x) - EPS ||
+    Math.max(c.x, d.x) < Math.min(a.x, b.x) - EPS ||
+    Math.max(a.y, b.y) < Math.min(c.y, d.y) - EPS ||
+    Math.max(c.y, d.y) < Math.min(a.y, b.y) - EPS
+  ) {
+    return null
+  }
+  const rX = b.x - a.x
+  const rY = b.y - a.y
+  const sX = d.x - c.x
+  const sY = d.y - c.y
+  const denom = rX * sY - rY * sX
+  if (Math.abs(denom) < 1e-11) return null
+
+  const qpX = c.x - a.x
+  const qpY = c.y - a.y
+  const t = (qpX * sY - qpY * sX) / denom
+  const u = (qpX * rY - qpY * rX) / denom
+
+  // 允許微幅容差以捕捉幾乎貼合的微環交點
+  if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+    return { x: a.x + t * rX, y: a.y + t * rY }
+  }
+  return null
+}
+
+/** 去除相鄰重複點（距離 <= minDist） */
+function dedupeSequentialPoints(pts: readonly Vec2D[], closed: boolean, minDist = 1e-4): Vec2D[] {
+  const out: Vec2D[] = []
+  for (const p of pts) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue
+    if (out.length === 0 || Math.hypot(p.x - out[out.length - 1].x, p.y - out[out.length - 1].y) > minDist) {
+      out.push({ x: p.x, y: p.y })
+    }
+  }
+  if (closed && out.length > 1) {
+    if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) <= minDist) {
+      out.pop()
+    }
+  }
+  return out
+}
+
+/**
+ * 自動偵測並移除封閉輪廓或開放折線中的自交微環（Micro-Loop）與局部回折尖刺（Hairpin Spike）：
+ * 1. 封閉輪廓：若非相鄰兩邊相交，於交點切分為兩個封閉子環，保留面積較大的主輪廓並丟棄微迴圈。
+ * 2. 局部回折尖刺：若相鄰兩邊夾角幾乎 180° 回折（cos < -0.94），移除該回折頂點。
+ */
+export function removeSelfIntersectionsAndSpikes(
+  points: readonly Vec2D[],
+  closed: boolean,
+): Vec2D[] {
+  let pts = dedupeSequentialPoints(points, closed, 1e-4)
+  if (closed && pts.length < 4) return pts
+  if (!closed && pts.length < 3) return pts
+
+  // 1. 移除局部 180° 回折尖刺（最多 4 輪）
+  for (let pass = 0; pass < 4; pass++) {
+    const n = pts.length
+    if ((closed && n < 4) || (!closed && n < 3)) break
+    const kept: Vec2D[] = []
+    let removedAny = false
+    for (let i = 0; i < n; i++) {
+      if (!closed && (i === 0 || i === n - 1)) {
+        kept.push(pts[i])
+        continue
+      }
+      const prev = pts[(i - 1 + n) % n]
+      const cur = pts[i]
+      const next = pts[(i + 1) % n]
+      const ux = cur.x - prev.x
+      const uy = cur.y - prev.y
+      const vx = next.x - cur.x
+      const vy = next.y - cur.y
+      const lu = Math.hypot(ux, uy)
+      const lv = Math.hypot(vx, vy)
+      if (lu < 1e-5 || lv < 1e-5) {
+        removedAny = true
+        continue
+      }
+      const cosAngle = (ux * vx + uy * vy) / (lu * lv)
+      // 回折超過 ~160°（cos < -0.94）視為掃描毛刺尖刺，直接剔除該回折頂點
+      if (cosAngle < -0.94) {
+        removedAny = true
+        continue
+      }
+      kept.push(cur)
+    }
+    pts = dedupeSequentialPoints(kept, closed, 1e-4)
+    if (!removedAny) break
+  }
+
+  // 2. 封閉輪廓自交微環切斷（保留面積較大的主外輪廓，徹底杜絕 0.0023 mm² 類微小打結）
+  if (closed && pts.length >= 4) {
+    const MAX_LOOP_KILLS = 64
+    for (let iter = 0; iter < MAX_LOOP_KILLS; iter++) {
+      const n = pts.length
+      if (n < 4) break
+      let found = false
+
+      for (let i = 0; i < n && !found; i++) {
+        const a = pts[i]
+        const b = pts[(i + 1) % n]
+        // 非相鄰邊 j >= i + 2，且若 i === 0 則跳過最後一條相鄰邊 j === n - 1
+        const jEnd = i === 0 ? n - 1 : n
+        for (let j = i + 2; j < jEnd; j++) {
+          const c = pts[j]
+          const d = pts[(j + 1) % n]
+          const hit = segmentIntersectionStrict(a, b, c, d)
+          if (!hit) continue
+
+          // 在交點處拆成兩個閉合子環：loopA 與 loopB，保留面積較大者
+          const loopA: Vec2D[] = [hit, ...pts.slice(i + 1, j + 1)]
+          const loopB: Vec2D[] = [hit, ...pts.slice(j + 1), ...pts.slice(0, i + 1)]
+          const areaA = Math.abs(polygonSignedArea2D(loopA))
+          const areaB = Math.abs(polygonSignedArea2D(loopB))
+          pts = dedupeSequentialPoints(areaA >= areaB ? loopA : loopB, true, 1e-4)
+          found = true
+          break
+        }
+      }
+
+      if (!found) break
+    }
+  }
+
+  return pts
+}
+
+// ============================================================================
+// 修平凹槽（抹除並以 3 次 Hermite 曲線切線順接橋接）
+// ============================================================================
+
+/**
+ * 沿保留輪廓從指定開放端點向內追蹤約 3 mm 取得平滑切線方向（指向缺口外側）。
+ */
+function computeOutwardTangent(
+  ep: OpenEndpoint,
+  remaining: readonly SectionEntity2D[],
+  tol = ENDPOINT_MERGE_TOL,
+): Vec2D {
+  const byId = new Map(remaining.map((e) => [e.id, e]))
+  const ent = byId.get(ep.entityId)
+  if (!ent) return { x: 1, y: 0 }
+
+  if (ent.kind === 'arc') {
+    const ang = ep.which === 'start' ? ent.startAngle : ent.endAngle
+    // 沿圓弧切線方向，並確保指向端點外側（進入缺口）
+    const tx = -Math.sin(ang)
+    const ty = Math.cos(ang)
+    const dirSign = ep.which === 'end' ? (ent.ccw ? 1 : -1) : ent.ccw ? -1 : 1
+    return { x: tx * dirSign, y: ty * dirSign }
+  }
+
+  if (ent.kind !== 'line') return { x: 1, y: 0 }
+
+  // 沿著連通線段往輪廓內部回溯最多 3.0 mm（或 6 段），避免單一極短碎線造成切線抖動
+  const visited = new Set<number>([ent.id])
+  let curPt: Vec2D = { x: ep.x, y: ep.y }
+  let innerPt: Vec2D = ep.which === 'start' ? { x: ent.x2, y: ent.y2 } : { x: ent.x1, y: ent.y1 }
+  let accLen = Math.hypot(innerPt.x - curPt.x, innerPt.y - curPt.y)
+  curPt = innerPt
+
+  const TARGET_LOOKBACK_MM = 3.0
+  for (let step = 0; step < 64 && accLen < TARGET_LOOKBACK_MM; step++) {
+    let nextLine: LineEntity2D | null = null
+    let nextPt: Vec2D | null = null
+    for (const cand of remaining) {
+      if (cand.kind !== 'line' || visited.has(cand.id)) continue
+      const d1 = Math.hypot(cand.x1 - curPt.x, cand.y1 - curPt.y)
+      if (d1 <= tol) {
+        nextLine = cand
+        nextPt = { x: cand.x2, y: cand.y2 }
+        break
+      }
+      const d2 = Math.hypot(cand.x2 - curPt.x, cand.y2 - curPt.y)
+      if (d2 <= tol) {
+        nextLine = cand
+        nextPt = { x: cand.x1, y: cand.y1 }
+        break
+      }
+    }
+    if (!nextLine || !nextPt) break
+    visited.add(nextLine.id)
+    accLen += Math.hypot(nextPt.x - curPt.x, nextPt.y - curPt.y)
+    curPt = nextPt
+    innerPt = nextPt
+  }
+
+  const dx = ep.x - innerPt.x
+  const dy = ep.y - innerPt.y
+  const len = Math.hypot(dx, dy)
+  if (len <= EPS) return { x: 1, y: 0 }
+  return { x: dx / len, y: dy / len }
+}
+
+export interface EraseAndBridgeResult {
+  entities: SectionEntity2D[]
+  removedCount: number
+  bridgedCount: number
+  warning?: string
+}
+
+/**
+ * 將具有起終點的實體（直線與圓弧）依端點聚類串接為有序折線或閉合迴路，
+ * 同時保留每段的 entityId 與總長度，供跨起點（wrap-around）刪段與選區比例檢查使用。
+ */
+function buildOrderedEntityChains(
+  entities: readonly SectionEntity2D[],
+  tol = ENDPOINT_MERGE_TOL,
+): { segIds: number[]; closed: boolean; totalLength: number }[] {
+  const openable = entities.filter((e) => e.kind === 'line' || e.kind === 'arc')
+  if (openable.length === 0) return []
+
+  const clusters = clusterEndpoints(openable, tol)
+  const byId = new Map(openable.map((e) => [e.id, e]))
+  const segNodes = new Map<number, { u: number; v: number }>()
+  const nodeSegs: number[][] = clusters.map(() => [])
+
+  for (let ci = 0; ci < clusters.length; ci++) {
+    for (const ref of clusters[ci].refs) {
+      const existing = segNodes.get(ref.entityId)
+      if (!existing) {
+        segNodes.set(ref.entityId, {
+          u: ref.which === 'start' ? ci : -1,
+          v: ref.which === 'end' ? ci : -1,
+        })
+      } else {
+        if (ref.which === 'start') existing.u = ci
+        else existing.v = ci
+      }
+      nodeSegs[ci].push(ref.entityId)
+    }
+  }
+
+  const used = new Set<number>()
+  const chains: { segIds: number[]; closed: boolean; totalLength: number }[] = []
+
+  const traceFrom = (startNode: number, firstSegId: number) => {
+    const segIds: number[] = []
+    let totalLength = 0
+    let curNode = startNode
+    let curSegId: number | null = firstSegId
+
+    while (curSegId !== null && !used.has(curSegId)) {
+      used.add(curSegId)
+      segIds.push(curSegId)
+      const ent = byId.get(curSegId)
+      if (ent) totalLength += entityLength(ent)
+      const sn = segNodes.get(curSegId)
+      if (!sn) break
+      const nextNode = sn.u === curNode ? sn.v : sn.u
+      if (nextNode < 0) break
+      curNode = nextNode
+      if (curNode === startNode) {
+        chains.push({ segIds, closed: true, totalLength })
+        return
+      }
+      if (nodeSegs[curNode].length !== 2) break
+      curSegId = nodeSegs[curNode].find((id) => !used.has(id)) ?? null
+    }
+    if (segIds.length > 0) {
+      chains.push({ segIds, closed: false, totalLength })
+    }
+  }
+
+  // 先從端點與分岔點追蹤開放折線
+  for (let ci = 0; ci < clusters.length; ci++) {
+    if (nodeSegs[ci].length === 2) continue
+    for (const segId of nodeSegs[ci]) {
+      if (!used.has(segId)) traceFrom(ci, segId)
+    }
+  }
+  // 再追蹤純閉合迴路
+  for (let ci = 0; ci < clusters.length; ci++) {
+    for (const segId of nodeSegs[ci]) {
+      if (!used.has(segId)) traceFrom(ci, segId)
+    }
+  }
+
+  return chains
+}
+
+export type SmoothEraseMode = 'line' | 'curve'
+
+/**
+ * 刪除使用者塗抹選取的區段（eraseIds），並自動偵測新產生的前後斷點，
+ * 依模式以單一直線段（line）或 3 次 Hermite 曲線（curve，切線順接）橋接回完整輪廓。
+ * 支援：
+ * 1. 封閉輪廓跨起點（index 0 / N-1 wrap-around）刪段：找出最長連續未塗抹保留區段並橋接首尾。
+ * 2. 跨兩條斷開線段（開放折線）缺口橋接：刪除筆刷內側毛刺端點並將兩條線段平滑合併為一條連續線。
+ * 3. 選取範圍過大（超過整圈 60%）防呆提示，不靜默失敗。
+ */
+export function eraseAndSmoothBridge(
+  entities: readonly SectionEntity2D[],
+  eraseIds: ReadonlySet<number>,
+  tol = ENDPOINT_MERGE_TOL,
+  mode: SmoothEraseMode = 'curve',
+): EraseAndBridgeResult {
+  if (eraseIds.size === 0) {
+    return { entities: cloneEntities(entities), removedCount: 0, bridgedCount: 0 }
+  }
+
+  const MAX_ERASE_RATIO = 0.6
+  // 若包含未簡化的極短線段（< tol * 2），改用嚴格拓樸容差避免短邊兩端點在聚類時塌縮而漏抓新斷點
+  const hasShortSeg = entities.some((e) => e.kind === 'line' && entityLength(e) < tol * 2)
+  const topoTol = hasShortSeg ? Math.min(Math.max(tol, 0), 5e-7) : tol
+
+  const byId = new Map(entities.map((e) => [e.id, e]))
+  const chains = buildOrderedEntityChains(entities, topoTol)
+  const effectiveEraseIds = new Set<number>(eraseIds)
+
+  for (const chain of chains) {
+    let paintedCount = 0
+    let paintedLen = 0
+    for (const id of chain.segIds) {
+      if (eraseIds.has(id)) {
+        paintedCount++
+        const ent = byId.get(id)
+        if (ent) paintedLen += entityLength(ent)
+      }
+    }
+    if (paintedCount === 0) continue
+
+    const lenRatio = chain.totalLength > EPS ? paintedLen / chain.totalLength : paintedCount / chain.segIds.length
+
+    if (chain.closed) {
+      // 封閉輪廓防呆：塗抹超過整圈 60% 或剩餘不足 2 段時拒絕刪除並回傳明確提示
+      if (lenRatio > MAX_ERASE_RATIO || chain.segIds.length - paintedCount < 2) {
+        return {
+          entities: cloneEntities(entities),
+          removedCount: 0,
+          bridgedCount: 0,
+          warning: t('coord.secgeom.eraseTooLarge'),
+        }
+      }
+
+      // 跨起點（Wrap-around）處理：找出循環陣列中最長的一段「連續未塗抹保留區段」
+      const n = chain.segIds.length
+      const firstPainted = chain.segIds.findIndex((id) => eraseIds.has(id))
+      let bestStart = -1
+      let bestCount = 0
+      let bestLen = -1
+
+      let runStart = -1
+      let runCount = 0
+      let runLen = 0
+
+      for (let step = 1; step <= n; step++) {
+        const idx = (firstPainted + step) % n
+        const id = chain.segIds[idx]
+        if (!eraseIds.has(id)) {
+          if (runStart < 0) {
+            runStart = idx
+            runCount = 0
+            runLen = 0
+          }
+          runCount++
+          const ent = byId.get(id)
+          if (ent) runLen += entityLength(ent)
+        } else {
+          if (runStart >= 0 && runLen > bestLen) {
+            bestStart = runStart
+            bestCount = runCount
+            bestLen = runLen
+          }
+          runStart = -1
+          runCount = 0
+          runLen = 0
+        }
+      }
+      if (runStart >= 0 && runLen > bestLen) {
+        bestStart = runStart
+        bestCount = runCount
+        bestLen = runLen
+      }
+
+      if (bestStart < 0 || bestCount < 1) {
+        return {
+          entities: cloneEntities(entities),
+          removedCount: 0,
+          bridgedCount: 0,
+          warning: t('coord.secgeom.eraseTooLarge'),
+        }
+      }
+
+      // 保留最長連續未塗抹區段，將其餘被塗抹（含中間夾雜的孤立碎段）一併標記刪除
+      const keptSet = new Set<number>()
+      for (let k = 0; k < bestCount; k++) {
+        keptSet.add(chain.segIds[(bestStart + k) % n])
+      }
+      for (const id of chain.segIds) {
+        if (keptSet.has(id)) effectiveEraseIds.delete(id)
+        else effectiveEraseIds.add(id)
+      }
+    } else if (chains.length === 1 && lenRatio > MAX_ERASE_RATIO && paintedCount === chain.segIds.length) {
+      // 唯一開放折線整條都被塗抹時防呆
+      return {
+        entities: cloneEntities(entities),
+        removedCount: 0,
+        bridgedCount: 0,
+        warning: t('coord.secgeom.eraseTooLarge'),
+      }
+    }
+  }
+
+  const openBefore = new Set(findOpenEndpoints(entities, topoTol).map((e) => e.id))
+  const remaining = entities.filter((e) => !effectiveEraseIds.has(e.id)).map((e) => ({ ...e }))
+  const removedCount = entities.length - remaining.length
+  if (removedCount === 0) {
+    return { entities: remaining, removedCount: 0, bridgedCount: 0 }
+  }
+
+  const openAfter = findOpenEndpoints(remaining, topoTol)
+  const newlyOpened = openAfter.filter((ep) => !openBefore.has(ep.id))
+
+  if (newlyOpened.length < 2) {
+    return { entities: remaining, removedCount, bridgedCount: 0 }
+  }
+
+  // 配對新斷點：若剛好 2 個直接配對；若 > 2 個則依距離由近到遠貪婪配對（排除同一線段自連）
+  const pairs: [OpenEndpoint, OpenEndpoint][] = []
+  if (newlyOpened.length === 2) {
+    if (newlyOpened[0].entityId !== newlyOpened[1].entityId) {
+      pairs.push([newlyOpened[0], newlyOpened[1]])
+    }
+  } else {
+    const cands: { i: number; j: number; d: number }[] = []
+    for (let i = 0; i < newlyOpened.length; i++) {
+      for (let j = i + 1; j < newlyOpened.length; j++) {
+        if (newlyOpened[i].entityId === newlyOpened[j].entityId) continue
+        const d = Math.hypot(newlyOpened[i].x - newlyOpened[j].x, newlyOpened[i].y - newlyOpened[j].y)
+        if (d > EPS) cands.push({ i, j, d })
+      }
+    }
+    cands.sort((a, b) => a.d - b.d)
+    const used = new Set<number>()
+    for (const c of cands) {
+      if (used.has(c.i) || used.has(c.j)) continue
+      used.add(c.i)
+      used.add(c.j)
+      pairs.push([newlyOpened[c.i], newlyOpened[c.j]])
+    }
+  }
+
+  let bridgedCount = 0
+  for (const [epA, epB] of pairs) {
+    const chordX = epB.x - epA.x
+    const chordY = epB.y - epA.y
+    const chordLen = Math.hypot(chordX, chordY)
+    if (chordLen <= EPS) continue
+
+    if (mode === 'line') {
+      remaining.push({
+        id: allocEntityId(),
+        kind: 'line',
+        x1: epA.x,
+        y1: epA.y,
+        x2: epB.x,
+        y2: epB.y,
+      })
+      bridgedCount++
+      continue
+    }
+
+    const tA = computeOutwardTangent(epA, remaining, topoTol)
+    const tB = computeOutwardTangent(epB, remaining, topoTol)
+    const dirX = chordX / chordLen
+    const dirY = chordY / chordLen
+
+    // 若切線與連線方向夾角過大（例如深凹槽側壁），自動阻尼切線張力避免曲線過度外凸或自交
+    const alignA = tA.x * dirX + tA.y * dirY
+    const alignB = -(tB.x * dirX + tB.y * dirY)
+    const scaleA = chordLen * (alignA > 0 ? 0.75 : 0.45)
+    const scaleB = chordLen * (alignB > 0 ? 0.75 : 0.45)
+
+    const m0x = tA.x * scaleA
+    const m0y = tA.y * scaleA
+    const m1x = -tB.x * scaleB
+    const m1y = -tB.y * scaleB
+
+    const segCount = Math.max(6, Math.min(32, Math.ceil(chordLen / 0.8)))
+    let prev: Vec2D = { x: epA.x, y: epA.y }
+    for (let s = 1; s <= segCount; s++) {
+      const t = s / segCount
+      const t2 = t * t
+      const t3 = t2 * t
+      const h00 = 2 * t3 - 3 * t2 + 1
+      const h10 = t3 - 2 * t2 + t
+      const h01 = -2 * t3 + 3 * t2
+      const h11 = t3 - t2
+      const cur: Vec2D =
+        s === segCount
+          ? { x: epB.x, y: epB.y }
+          : {
+              x: h00 * epA.x + h10 * m0x + h01 * epB.x + h11 * m1x,
+              y: h00 * epA.y + h10 * m0y + h01 * epB.y + h11 * m1y,
+            }
+      if (Math.hypot(cur.x - prev.x, cur.y - prev.y) > EPS) {
+        remaining.push({
+          id: allocEntityId(),
+          kind: 'line',
+          x1: prev.x,
+          y1: prev.y,
+          x2: cur.x,
+          y2: cur.y,
+        })
+        prev = cur
+      }
+    }
+    bridgedCount++
+  }
+
+  return { entities: remaining, removedCount, bridgedCount }
 }

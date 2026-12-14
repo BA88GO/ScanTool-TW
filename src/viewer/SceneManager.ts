@@ -36,7 +36,7 @@ import { computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import { forgetTree, refitAfterRigid, sparingRays, treeAwaited, treeOffThread } from './bvh'
 import type { SerializedTree } from '../core/workerProtocol'
 import type { FitData, Vec3 } from '../core/types'
-import { rigidApplyToPoints, rigidRotate, rigidRotateVectors, type Rigid } from '../core/deviation/rigid'
+import { rigidApplyToPoints, rigidRotate, rigidRotateVectors, rigidToColumnMajor, type Rigid } from '../core/deviation/rigid'
 import { deflectionFactor, deflectionStartPhase } from '../core/deviation/deflection'
 import { applyFinish, DEFAULT_THEME, setSurfaceColor, type ViewTheme } from './viewThemes'
 import {
@@ -69,6 +69,7 @@ import { CAP_SLOT, closedPartOf, cutColor, primeClosedPart, SliceCap, type Close
 import { clippedRaycast } from './clipRaycast'
 import { clipTree } from './clipTree'
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
+import { captureMeasureSnapshot } from './measureSnapshot'
 import { VolumeLayer } from './volumeLayer'
 import { clusterIndices, MotionLatch, SlowMotion } from './lod'
 import type { VolumeDeviation } from '../core/deviation/volume'
@@ -255,15 +256,32 @@ function rotatedDirection(m: Rigid, a: THREE.Vector3): THREE.Vector3 {
   return new THREE.Vector3(out[0], out[1], out[2]).normalize()
 }
 
+export interface CameraStateSnapshot {
+  position: THREE.Vector3
+  target: THREE.Vector3
+  up: THREE.Vector3
+  zoom: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+  near: number
+  far: number
+}
+
 export class SceneManager {
   private viewport: OrthoViewport
+  private suppressNextAutoFit = false
   private gizmo: AxisGizmo
   /** The div the canvas lives in, kept so the corner the gizmo takes can be
    *  published to CSS — see drawGizmo. */
   private container!: HTMLDivElement
   /** Last gizmo corner published, so the style is written when it changes
    *  rather than on every frame. */
-  private gizmoCorner = 0
+  private gizmoCorner = -1
+  /** Fires on every rendered frame with the main camera's current quaternion
+   *  so the top-right ViewCube stays in zero-latency lockstep. */
+  onCameraUpdate?: (quaternion: THREE.Quaternion) => void
   /** The target coordinate frame, shown while an alignment is being set up. */
   private stage: DatumStage
   /** Stage, lights and surface colours — see viewThemes. Held here as well as
@@ -292,6 +310,14 @@ export class SceneManager {
   private alignMatrix = new THREE.Matrix4()
   private previewMatrix = new THREE.Matrix4()
   private mesh: THREE.Mesh | null = null
+  /** Read-only lightweight snapshot of the originally loaded scan geometry for
+   *  wizard Split-View Comparison. Invisible outside split-compare passes and
+   *  excluded from raycasting; tracks Step 2 rigid transforms for 100% alignment. */
+  private originalSnapshotMesh: THREE.Mesh | null = null
+  private preserveOriginalSnapshot = false
+  private splitCompareEnabled = false
+  private splitCompareRatio = 0.5
+  private splitCompareDragging = false
   private colorAttr: THREE.BufferAttribute | null = null
   /** Which vertices wear a tint of their own, one byte per vertex beside the
    *  colours: thresholded in the scan's shader so a region's border falls on
@@ -421,6 +447,8 @@ export class SceneManager {
    *  beneath — a point slot of a construction that asks for a point takes a
    *  point element, and a click anywhere else on the part a new one. */
   private elementPickOnly: ReadonlySet<number> | null = null
+  private hoveredLabelElement: number | null = null
+  private peekedElement: number | null = null
   /** Whether the element under the cursor lights while element picking is
    *  on — for a pick that asks for an element, or a click that selects one —
    *  and which one is lit. The Measure workspace's pickers say what is
@@ -506,7 +534,8 @@ export class SceneManager {
   onHover: ((hit: PickHit | null) => void) | null = null
   /** A click on an element while element picking is on — with where the
    *  click was, for a chip bar to stand by. */
-  onElementPick: ((id: number, clientX: number, clientY: number) => void) | null = null
+  onElementPick: ((id: number, clientX: number, clientY: number, additive?: boolean) => void) | null = null
+  onEmptyClick: (() => void) | null = null
   /** A click on one of the coordinate planes offered to a section. */
   onWorldPlanePick: ((axis: WorldAxis) => void) | null = null
   /** How many vertices the brush has marked, reported when a stroke ends. */
@@ -593,6 +622,7 @@ export class SceneManager {
         // attribute, and before the frame that uploads it.
         this.syncCopies()
       },
+      onRender: (renderer, scene, camera, w, h) => this.renderSplitCompare(renderer, scene, camera, w, h),
       onAfterRender: (w, h) => this.drawGizmo(w, h),
       // What wants frames although nothing is marked yet: the motion of the
       // deviation map, a stroke's positions still queued, and what is drawn
@@ -651,6 +681,15 @@ export class SceneManager {
       // shows through. A hidden scan hides nothing.
       occluder: () => (this.mesh?.visible ? this.mesh : null),
     })
+    this.overlays.onElementLabelClick = (id, x, y, additive) => {
+      if (!this.elementPickEnabled) return
+      this.onElementPick?.(id, x, y, additive)
+    }
+    this.overlays.onElementLabelHover = (id) => {
+      if (this.hoveredLabelElement === id) return
+      this.hoveredLabelElement = id
+      this.applyElementHighlight()
+    }
     this.sections = new SectionOverlay({
       partGroup: this.partGroup,
       modelRadius: () => this.modelRadius,
@@ -749,6 +788,11 @@ export class SceneManager {
     // The layout waiting out of sight is flagged when it comes back.
     this.other?.regions.setBaseColor(theme.surface)
     if (this.mesh) applyFinish(this.mesh.material as THREE.MeshStandardMaterial, theme)
+    if (this.originalSnapshotMesh) {
+      const material = this.originalSnapshotMesh.material as THREE.MeshStandardMaterial
+      setSurfaceColor(material.color, theme)
+      applyFinish(material, theme)
+    }
     // The caps wear the finish of the scheme, and a tool's the surface colour.
     this.updateCaps()
     if (this.nominalMesh) {
@@ -773,6 +817,7 @@ export class SceneManager {
    *  aside for both. While a marking gesture is live the grips never get a
    *  look-in: that one asked first. */
   private handlePointerDown(e: PointerEvent): boolean {
+    if (this.splitCompareDragging) return true
     // The gizmo corner is a button before it is anything else: tested here
     // rather than read off the hover, because a finger has no hover.
     if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -788,10 +833,9 @@ export class SceneManager {
     return false
   }
 
-  /** The gizmo arrow under a client point, if any. */
-  private gizmoAt(clientX: number, clientY: number): GizmoAxis | null {
-    const rect = this.viewport.canvasRect()
-    return this.gizmo.hitTest(clientX - rect.left, clientY - rect.top)
+  /** The gizmo arrow under a client point, if any. Replaced by top-right ViewCube. */
+  private gizmoAt(_clientX: number, _clientY: number): GizmoAxis | null {
+    return null
   }
 
   /** Look down a gizmo arrow: the view from the positive end of that axis,
@@ -819,11 +863,11 @@ export class SceneManager {
     const steps: { order: number; click: (x: number, y: number, additive: boolean) => boolean }[] = [
       {
         order: LAYER_ORDER.elements,
-        click: (x, y) => {
+        click: (x, y, additive) => {
           if (!this.elementPickEnabled) return false
           const id = this.elementAt(x, y)
           if (id === null) return false
-          this.onElementPick?.(id, x, y)
+          this.onElementPick?.(id, x, y, additive)
           return true
         },
       },
@@ -852,6 +896,7 @@ export class SceneManager {
     if (!ctrlKey) for (const layer of this.layers) layer.clickedAway?.(x, y)
     const hit = this.pick(x, y)
     if (hit) this.onPick?.({ ...hit, ctrlKey })
+    else this.onEmptyClick?.()
   }
 
   /** What lights under the cursor, in order: the layers' and the viewport's
@@ -1081,6 +1126,14 @@ export class SceneManager {
       this.uSurfaceOwn.value = this.showScanColors && mesh.geometry.getAttribute('surface') ? 1 : 0
     }
     return preparedHandle(geometry, material, 'scan', () => {
+      const preserveSnapshot = this.preserveOriginalSnapshot && this.originalSnapshotMesh !== null
+      this.preserveOriginalSnapshot = false
+      if (preserveSnapshot && this.originalSnapshotMesh) {
+        // Carry any current partGroup alignment into the preserved snapshot before
+        // setAlignment(null) resets partGroup.matrix to identity.
+        this.originalSnapshotMesh.matrix.premultiply(this.partGroup.matrix)
+        this.originalSnapshotMesh.matrixWorldNeedsUpdate = true
+      }
       this.disposeMesh()
       this.setPreview(null)
       this.mesh = mesh
@@ -1091,6 +1144,9 @@ export class SceneManager {
       // previewed on it.
       this.previewMatrix.identity()
       this.setAlignment(null)
+      if (!preserveSnapshot) {
+        this.captureOriginalSnapshotFrom(geometry)
+      }
       this.regions.attach(colors, paint, tint, this.scanVertices)
 
       this.modelRadius = Math.max(
@@ -1098,7 +1154,12 @@ export class SceneManager {
         1e-4,
       )
       this.scanAxis = axis
-      this.frameCamera(geometry.boundingBox!, this.scanAxis)
+      if (this.suppressNextAutoFit) {
+        this.suppressNextAutoFit = false
+        this.invalidate()
+      } else {
+        this.frameCamera(geometry.boundingBox!, this.scanAxis)
+      }
       // Asked for before the closed shells, which only a cut needs: a pick
       // needs the tree.
       if (offThread) this.treeFrom(offThread, geometry)
@@ -1354,6 +1415,9 @@ export class SceneManager {
     if (this.mesh) {
       setSurfaceOpacity(this.mesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
     }
+    if (this.originalSnapshotMesh) {
+      setSurfaceOpacity(this.originalSnapshotMesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
+    }
     for (const layer of this.layers) layer.opacityChanged?.(this.scanOpacity())
     // A see-through part is cut but not capped: a solid face would hide what
     // seeing through it is for.
@@ -1404,6 +1468,9 @@ export class SceneManager {
     if (this.scanGhost === on) return
     this.scanGhost = on
     if (this.mesh) setSurfaceOpacity(this.mesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
+    if (this.originalSnapshotMesh) {
+      setSurfaceOpacity(this.originalSnapshotMesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
+    }
     for (const layer of this.layers) layer.opacityChanged?.(this.scanOpacity())
     this.updateCaps()
     this.invalidate()
@@ -1431,16 +1498,15 @@ export class SceneManager {
     this.invalidate()
   }
 
-  /** The gizmo, plus the one thing about it the DOM needs to know: how tall a
-   *  corner it is taking, so the fit-to-view button can sit exactly above it
-   *  at every viewport size. A custom property rather than a React state,
-   *  because this is decided per rendered frame and nothing else depends on
-   *  it. */
-  private drawGizmo(w: number, h: number): void {
-    const size = this.gizmo.render(this.viewport.renderer, this.camera, this.controls.target, w, h)
-    if (size === this.gizmoCorner) return
-    this.gizmoCorner = size
-    this.container.style.setProperty('--gizmo-size', `${Math.round(size)}px`)
+  /** Notify the top-right ViewCube of the latest camera orientation on every
+   *  rendered frame. The old bottom-right static AxisGizmo is hidden, so
+   *  --gizmo-size stays 0px and FitButton / ProjectionButton park cleanly in
+   *  the bottom-right corner. */
+  private drawGizmo(_w: number, _h: number): void {
+    this.onCameraUpdate?.(this.camera.quaternion)
+    if (this.gizmoCorner === 0) return
+    this.gizmoCorner = 0
+    this.container.style.setProperty('--gizmo-size', '0px')
   }
 
   /**
@@ -1501,6 +1567,81 @@ export class SceneManager {
     this.viewport.viewFrom(view)
   }
 
+  /** Smoothly animate the camera to look from `dir` (target -> camera) with
+   *  screen-up `up`, keeping the current orbit target and zoom/distance. */
+  animateViewTo(dir: THREE.Vector3, up: THREE.Vector3, ms = 250): void {
+    this.viewport.animateLook(dir, up, this.controls.target.clone(), ms)
+  }
+
+  /** Orbit the main camera around the current orbit target by screen-space
+   *  angle deltas (radians). Used when dragging directly on the ViewCube. */
+  orbitByDelta(deltaYaw: number, deltaPitch: number): void {
+    const target = this.controls.target
+    const offset = new THREE.Vector3().subVectors(this.camera.position, target)
+    if (offset.lengthSq() < 1e-12) return
+
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize()
+    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize()
+
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(camUp, -deltaYaw)
+    const qPitch = new THREE.Quaternion().setFromAxisAngle(camRight, -deltaPitch)
+    const q = qYaw.multiply(qPitch)
+
+    offset.applyQuaternion(q)
+    this.camera.up.copy(camUp).applyQuaternion(q).normalize()
+    this.camera.position.copy(target).add(offset)
+    this.camera.lookAt(target)
+    this.camera.updateMatrixWorld(true)
+    this.controls.update()
+    this.invalidate()
+  }
+
+  /** Copy the main camera's current world quaternion. */
+  getCameraOrientation(out = new THREE.Quaternion()): THREE.Quaternion {
+    return out.copy(this.camera.quaternion)
+  }
+
+  /** Suppress the automatic fit-to-view camera reset on the next scan mesh commit. */
+  setSuppressNextAutoFit(suppress: boolean): void {
+    this.suppressNextAutoFit = suppress
+  }
+
+  /** Capture the full orthographic camera pose & frustum so an in-place mesh
+   *  replacement (repair / smooth / decimate / restore) can preserve the user's view. */
+  snapshotCameraState(): CameraStateSnapshot {
+    return {
+      position: this.camera.position.clone(),
+      target: this.controls.target.clone(),
+      up: this.camera.up.clone(),
+      zoom: this.camera.zoom,
+      left: this.camera.left,
+      right: this.camera.right,
+      top: this.camera.top,
+      bottom: this.camera.bottom,
+      near: this.camera.near,
+      far: this.camera.far,
+    }
+  }
+
+  /** Restore a previously captured camera state without triggering fit-to-view. */
+  restoreCameraState(snap: CameraStateSnapshot): void {
+    this.camera.position.copy(snap.position)
+    this.controls.target.copy(snap.target)
+    this.camera.up.copy(snap.up)
+    this.camera.zoom = snap.zoom
+    this.camera.left = snap.left
+    this.camera.right = snap.right
+    this.camera.top = snap.top
+    this.camera.bottom = snap.bottom
+    this.camera.near = snap.near
+    this.camera.far = snap.far
+    this.camera.lookAt(this.controls.target)
+    this.camera.updateProjectionMatrix()
+    this.camera.updateMatrixWorld(true)
+    this.controls.update()
+    this.invalidate()
+  }
+
   /** The canvas's size on screen, in CSS pixels. */
   /** One frame drawn now — the viewport's tick and, when anything has
    *  changed, its render — for a wait on the stage while the tab is hidden
@@ -1535,6 +1676,21 @@ export class SceneManager {
     const size = this.viewSize()
     const blob = await this.viewport.capture(Math.round(width ?? size.width), Math.round(height ?? size.height))
     return new Uint8Array(await blob.arrayBuffer())
+  }
+
+  /** Capture the live 3D view composited with all visible measurement and
+   *  Quick Measure HTML labels onto a 2D canvas, encoded as a PNG Blob. */
+  captureSnapshotWithLabels(): Promise<Blob> {
+    const size = this.viewSize()
+    return captureMeasureSnapshot({
+      scene: this.scene,
+      camera: this.viewport.view,
+      webglCanvas: this.viewport.renderer.domElement,
+      container: this.container,
+      cssWidth: size.width,
+      cssHeight: size.height,
+      renderLatestFrame: () => this.viewport.renderNow(),
+    })
   }
 
   /**
@@ -1725,6 +1881,7 @@ export class SceneManager {
       material.needsUpdate = true
     }
     dress(this.mesh, planes)
+    dress(this.originalSnapshotMesh, planes)
     dress(this.nominalMesh, sectioned ? planes : null)
     // The map on the reference and the volume regions are the reference's
     // and cut with it (issue 34).
@@ -2274,11 +2431,16 @@ export class SceneManager {
 
   /** The selection, the picker's hint and the hover, lit together. */
   private applyElementHighlight(): void {
-    this.overlays.setHighlightedElements([
-      ...this.highlightedElements,
-      ...this.hintedElements,
-      ...(this.hoveredElement !== null ? [this.hoveredElement] : []),
-    ])
+    const hovered = this.hoveredLabelElement ?? this.hoveredElement ?? this.peekedElement
+    this.overlays.setHighlightedElements(
+      [
+        ...this.highlightedElements,
+        ...this.hintedElements,
+        ...(hovered !== null ? [hovered] : []),
+      ],
+      this.highlightedElements,
+      hovered,
+    )
   }
 
   // ---- the surface brush ---------------------------------------------------
@@ -2396,8 +2558,9 @@ export class SceneManager {
 
   /** Make the given elements read as selected: their translucent shells get
    *  denser, glow in their own colour, and wear a white stroke. */
-  setHighlightedElements(ids: readonly number[]): void {
+  setHighlightedElements(ids: readonly number[], peekedId: number | null = null): void {
     this.highlightedElements = ids
+    this.peekedElement = peekedId
     this.applyElementHighlight()
   }
 
@@ -2753,6 +2916,10 @@ export class SceneManager {
   }
 
   clearScan(): void {
+    this.preserveOriginalSnapshot = false
+    this.setSplitCompare(false)
+    this.setSplitCompareDragging(false)
+    this.disposeOriginalSnapshot()
     this.disposeMesh()
     this.setPreview(null)
     this.setAlignment(null)
@@ -2795,6 +2962,12 @@ export class SceneManager {
       g.getAttribute('normal').needsUpdate = true
       refitAfterRigid(g)
       this.other.axis = rotatedDirection(m, this.other.axis)
+    }
+    // Keep the read-only original scan snapshot 100% aligned across Step 2 transforms.
+    if (this.originalSnapshotMesh) {
+      const rigidMat = new THREE.Matrix4().fromArray(rigidToColumnMajor(m))
+      this.originalSnapshotMesh.matrix.premultiply(rigidMat)
+      this.originalSnapshotMesh.matrixWorldNeedsUpdate = true
     }
     // So does whatever the layers keep in the scan's frame.
     for (const layer of this.layers) layer.partMoved?.(m)
@@ -3545,7 +3718,161 @@ export class SceneManager {
     this.copyOf = new Uint32Array(0)
   }
 
+  /** Preserve the read-only original scan snapshot across the next prepareMesh
+   *  commit (used when wizard Step 1 replaces the mesh with a decimated,
+   *  repaired, cropped or smoothed version of the same scan). */
+  setPreserveOriginalSnapshotNextCommit(preserve: boolean): void {
+    this.preserveOriginalSnapshot = preserve
+  }
+
+  /** Whether a read-only original scan snapshot is currently held for split comparison. */
+  hasOriginalSnapshot(): boolean {
+    return this.originalSnapshotMesh !== null
+  }
+
+  /** Enable or update scissor-based Split-View Comparison (left: original scan
+   *  snapshot; right: current processed mesh / Step 3 local patch preview). */
+  setSplitCompare(enabled: boolean, ratio?: number): void {
+    const nextEnabled = Boolean(enabled)
+    const nextRatio =
+      ratio !== undefined && Number.isFinite(ratio)
+        ? Math.max(0.05, Math.min(0.95, ratio))
+        : this.splitCompareRatio
+    if (this.splitCompareEnabled === nextEnabled && Math.abs(this.splitCompareRatio - nextRatio) < 1e-6) {
+      return
+    }
+    this.splitCompareEnabled = nextEnabled
+    this.splitCompareRatio = nextRatio
+    this.invalidate()
+  }
+
+  /** Lock or unlock 3D viewport camera navigation while dragging the split
+   *  divider handle so dragging the divider never orbits or pans the model. */
+  setSplitCompareDragging(dragging: boolean): void {
+    if (this.splitCompareDragging === dragging) return
+    this.splitCompareDragging = dragging
+    this.viewport.nav.setLocked(dragging)
+  }
+
+  private captureOriginalSnapshotFrom(sourceGeometry: THREE.BufferGeometry): void {
+    this.disposeOriginalSnapshot()
+    const posAttr = sourceGeometry.getAttribute('position')
+    if (!posAttr) return
+
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute((posAttr.array as Float32Array).slice(), 3))
+    const normAttr = sourceGeometry.getAttribute('normal')
+    if (normAttr) {
+      geometry.setAttribute('normal', new THREE.BufferAttribute((normAttr.array as Float32Array).slice(), 3))
+    } else {
+      geometry.computeVertexNormals()
+    }
+    const wireAttr = sourceGeometry.getAttribute('wireSlot')
+    if (wireAttr) {
+      geometry.setAttribute('wireSlot', new THREE.BufferAttribute((wireAttr.array as Uint8Array).slice(), 1))
+    }
+    const indexAttr = sourceGeometry.getIndex()
+    if (indexAttr) {
+      const arr = indexAttr.array
+      const cloned = arr instanceof Uint32Array ? arr.slice() : new Uint32Array(arr)
+      geometry.setIndex(new THREE.BufferAttribute(cloned, 1))
+    }
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+
+    const material = new THREE.MeshStandardMaterial({
+      side: THREE.DoubleSide,
+    })
+    setSurfaceColor(material.color, this.theme)
+    applyFinish(material, this.theme)
+    material.onBeforeCompile = (shader) => {
+      spliceBackfaceTint(shader, this.backface)
+      spliceWireframe(shader, this.wire)
+    }
+    setSurfaceOpacity(material, this.scanOpacity())
+    material.clippingPlanes = this.slicePlanes
+
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.name = 'originalSnapshotMesh'
+    mesh.visible = false
+    mesh.matrixAutoUpdate = false
+    mesh.matrix.identity()
+    mesh.matrixWorldNeedsUpdate = true
+    // Excluded from Raycaster picking, hovering and orbit pivot raycasts.
+    mesh.raycast = () => {}
+
+    this.originalSnapshotMesh = mesh
+    this.partGroup.add(mesh)
+  }
+
+  private disposeOriginalSnapshot(): void {
+    if (!this.originalSnapshotMesh) return
+    this.partGroup.remove(this.originalSnapshotMesh)
+    this.originalSnapshotMesh.geometry.dispose()
+    ;(this.originalSnapshotMesh.material as THREE.Material).dispose()
+    this.originalSnapshotMesh = null
+  }
+
+  /** Dual-pass scissor split render sharing the active camera in one frame:
+   *  left half renders originalSnapshotMesh; right half renders the current
+   *  processed scan mesh and any Step 3 3D patch preview overlays. */
+  private renderSplitCompare(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    w: number,
+    h: number,
+  ): boolean {
+    const snap = this.originalSnapshotMesh
+    if (!this.splitCompareEnabled || !snap || w <= 1 || h <= 0) return false
+
+    const splitX = Math.max(1, Math.min(w - 1, Math.round(w * this.splitCompareRatio)))
+    const rightW = Math.max(1, w - splitX)
+
+    const savedVisibility: Array<{ obj: THREE.Object3D; visible: boolean }> = []
+    for (const child of this.partGroup.children) {
+      if (child === snap) continue
+      savedVisibility.push({ obj: child, visible: child.visible })
+    }
+    for (const child of scene.children) {
+      if (child.userData?.splitCompareRightOnly) {
+        savedVisibility.push({ obj: child, visible: child.visible })
+      }
+    }
+
+    const prevScissorTest = renderer.getScissorTest()
+    const prevScissor = renderer.getScissor(new THREE.Vector4())
+    const prevViewport = renderer.getViewport(new THREE.Vector4())
+
+    try {
+      renderer.setScissorTest(true)
+      renderer.setViewport(0, 0, w, h)
+
+      // Left pass: original read-only snapshot mesh
+      for (const entry of savedVisibility) entry.obj.visible = false
+      snap.visible = true
+      renderer.setScissor(0, 0, splitX, h)
+      renderer.render(scene, camera)
+
+      // Right pass: processed result mesh / Step 3 3D local patch preview
+      snap.visible = false
+      for (const entry of savedVisibility) entry.obj.visible = entry.visible
+      renderer.setScissor(splitX, 0, rightW, h)
+      renderer.render(scene, camera)
+    } finally {
+      snap.visible = false
+      for (const entry of savedVisibility) entry.obj.visible = entry.visible
+      renderer.setViewport(prevViewport)
+      renderer.setScissor(prevScissor)
+      renderer.setScissorTest(prevScissorTest)
+    }
+    return true
+  }
+
   dispose(): void {
+    this.setSplitCompareDragging(false)
+    this.setSplitCompare(false)
+    this.disposeOriginalSnapshot()
     this.volumeLayer.dispose()
     this.setReferenceMap(null)
     for (const layer of [...this.layers]) layer.dispose()

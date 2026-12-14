@@ -254,6 +254,10 @@ export function useGlobalShortcuts({
         else if (e.key === 'Enter' && dimensionReady()) store.commitDimension()
         return
       }
+      if (e.key === 'Escape' && store.quickSelectIds.length > 0) {
+        store.clearQuickSelect()
+        return
+      }
       if (e.key === 'Enter') confirmButton()?.click()
     }
     /** What a confirm would land on right now, if anything. */

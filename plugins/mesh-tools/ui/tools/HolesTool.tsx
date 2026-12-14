@@ -3,6 +3,7 @@
 // the surface round them.
 
 import { useLength } from '../../../../src/app/useUnits'
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { NumberField } from '../../../../src/ui/NumberField'
 import { useMeshTools } from '../../state/meshStore'
@@ -10,6 +11,7 @@ import { SurveyWait } from '../SurveyWait'
 import { count, typedLen } from '../meshFormat'
 
 export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boolean; onFill: () => void }) {
+  const { t } = useT()
   const holeSize = useMeshTools((s) => s.holeSize)
   const setHoleSize = useMeshTools((s) => s.setHoleSize)
   const fillMode = useMeshTools((s) => s.fillMode)
@@ -19,24 +21,27 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
   const len = useLength()
   // A count for another size than the one in the field is on its way out.
   const s = survey && survey.maxSize === holeSize ? survey : null
-  const holes = (n: number) => `${count(n)} 個孔洞`
+  const holes = (n: number) => t(n === 1 ? 'mesh.holes.countOne' : 'mesh.holes.countMany', { count: count(n) })
 
   return (
     <div className="group" data-test="holes-tool">
       <div className="sec-head">
-        自動補洞
-        <InfoDot title="自動補洞">
+        {t('mesh.holes.title')}
+        <InfoDot title={t('mesh.holes.infoTitle')}>
+          <p>{t('mesh.holes.info1')}</p>
           <p>
-            掃描時常因死角、盲孔底部或反光而產生破洞。最大跨距小於下方門檻的開放邊界會以橘色圓環標示為待補孔洞；較大的開放邊界則維持開啟。
-          </p>
-          <p>
-            <b>曲面順接</b>會沿周圍曲率平滑過渡；<b>平面封口</b>則以最緊繃的平面直接封閉邊界。按 <b>Ctrl+Z</b> 可復原補洞。
+            <b>{t('mesh.holes.modeCurved')}</b>
+            {t('mesh.holes.info2Mid1')}
+            <b>{t('mesh.holes.modeFlat')}</b>
+            {t('mesh.holes.info2Mid2')}
+            <b>Ctrl+Z</b>
+            {t('mesh.holes.info2Post')}
           </p>
         </InfoDot>
       </div>
 
       <NumberField
-        label="最大補洞跨距"
+        label={t('mesh.holes.sizeLabel')}
         testId="holes-size"
         value={holeSize}
         step={0.5}
@@ -44,12 +49,12 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
         kind="length"
         disabled={busy}
         onCommit={setHoleSize}
-        hint="最大跨距小於此值的開放邊界將視為待補孔洞，預設為零件尺寸的二十分之一。"
+        hint={t('mesh.holes.sizeHint')}
       />
 
       <div className="field">
-        <span>補面模式</span>
-        <div className="moderow" role="radiogroup" aria-label="補面模式">
+        <span>{t('mesh.holes.modeLabel')}</span>
+        <div className="moderow" role="radiogroup" aria-label={t('mesh.holes.modeAria')}>
           {(['curved', 'flat'] as const).map((mode) => (
             <button
               key={mode}
@@ -59,44 +64,43 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
               data-test={`fill-${mode}`}
               disabled={busy}
               onClick={() => setFillMode(mode)}
-              title={
-                mode === 'curved'
-                  ? '沿周圍曲面曲率平滑過渡填補孔洞'
-                  : '以最緊繃的平面直接封閉邊界'
-              }
+              title={mode === 'curved' ? t('mesh.holes.modeCurvedTitle') : t('mesh.holes.modeFlatTitle')}
             >
-              {mode === 'curved' ? '曲面順接' : '平面封口'}
+              {mode === 'curved' ? t('mesh.holes.modeCurved') : t('mesh.holes.modeFlat')}
             </button>
           ))}
         </div>
       </div>
 
-      {ready && !s && <SurveyWait looking="正在偵測孔洞..." />}
+      {ready && !s && <SurveyWait looking={t('mesh.holes.looking')} />}
       {s && (
         <>
           <div className="kv" data-test="holes-rims">
-            <span className="name">掃描件開放邊界總數</span>
+            <span className="name">{t('mesh.holes.openRims')}</span>
             <b>{count(s.rims)}</b>
           </div>
           <div className="kv" data-test="holes-count">
-            <span className="name">小於 {typedLen(s.maxSize, len.units)} 的孔洞</span>
+            <span className="name">{t('mesh.holes.holesUnder', { size: typedLen(s.maxSize, len.units) })}</span>
             <b>{count(s.holes)}</b>
           </div>
           {s.holes > 0 && (
             <p className="hint" data-test="holes-gap">
-              已於模型上以橘色圓環標示 — 點擊單一圓環可僅填補該孔洞。最大待補孔洞為{' '}
-              {len.fmt(s.largestHole!, 2)}
-              {s.smallestOpen !== null ? `，保留開啟之最小邊界為 ${len.fmt(s.smallestOpen, 2)}` : ''}。
+              {s.smallestOpen !== null
+                ? t('mesh.holes.gapWithOpen', {
+                    largest: len.fmt(s.largestHole!, 2),
+                    smallestOpen: len.fmt(s.smallestOpen, 2),
+                  })
+                : t('mesh.holes.gapOnly', { largest: len.fmt(s.largestHole!, 2) })}
             </p>
           )}
           {s.rims === 0 && (
             <p className="hint" data-test="holes-closed">
-              此掃描件已完全封閉，沒有任何開放邊界。
+              {t('mesh.holes.closed')}
             </p>
           )}
           {s.rims > 0 && s.holes === 0 && (
             <p className="hint" data-test="holes-none">
-              沒有小於此門檻的孔洞 — 目前最小開放邊界跨距為 {len.fmt(s.smallestOpen!, 2)}。
+              {t('mesh.holes.none', { smallest: len.fmt(s.smallestOpen!, 2) })}
             </p>
           )}
         </>
@@ -112,12 +116,12 @@ export function HolesTool({ ready, busy, onFill }: { ready: boolean; busy: boole
         {editing ? (
           <>
             <span className="spinner" />
-            補洞中...
+            {t('mesh.holes.filling')}
           </>
         ) : s && s.holes > 0 ? (
-          `填補 ${holes(s.holes)}`
+          t('mesh.holes.fillCount', { holes: holes(s.holes) })
         ) : (
-          '填補孔洞'
+          t('mesh.holes.fillBtn')
         )}
       </button>
     </div>

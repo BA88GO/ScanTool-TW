@@ -15,9 +15,13 @@ import type { ReactNode } from 'react'
 import type { Vec3 } from '../core/types'
 import type { PluginRuntime } from '../plugins/api'
 import { mapHeld, useDeviation } from '../state/deviationStore'
+import { useT } from '../i18n'
+import { usePrefs } from '../state/prefsStore'
 import { useSectionView } from '../state/sectionViewStore'
 import { useShell } from '../state/shellStore'
 import { useStore } from '../state/store'
+import { useWizardPatch } from '../wizard/patchStore'
+import { useWizardSplitCompare } from '../wizard/splitCompareStore'
 import { Icon } from './icons'
 import { anyChanged, PartKey, PartOption, type ViewSwitch } from './PartKey'
 import { SectionViewKeys } from './SectionViewKeys'
@@ -45,6 +49,17 @@ export function ViewBar({
   stageCentre: () => Vec3
 }) {
   const fileName = useStore((s) => s.fileName)
+  const triangleCount = useStore((s) => s.triangleCount)
+  const { t } = useT()
+  const noviceMode = usePrefs((s) => s.noviceMode)
+  const wizardStep = useWizardSplitCompare((s) => s.wizardStep)
+  const splitCompareOn = useWizardSplitCompare((s) => s.active)
+  const toggleSplitCompare = useWizardSplitCompare((s) => s.toggle)
+  const step3Mode = useWizardPatch((s) => s.step3Mode)
+  const showWizardSplitCompare =
+    noviceMode &&
+    (wizardStep === 1 || (wizardStep === 3 && step3Mode === 'patch'))
+  const canWizardSplitCompare = Boolean(fileName) && triangleCount > 0
   const scanHidden = useStore((s) => s.scanHidden)
   const setScanHidden = useStore((s) => s.setScanHidden)
   const showBackfaces = useStore((s) => s.showBackfaces)
@@ -288,6 +303,25 @@ export function ViewBar({
           </div>
         )}
         {sideKeys}
+        {!hideModelKeys && showWizardSplitCompare && (
+          <div className="keys">
+            <button
+              className={splitCompareOn ? 'split-compare-toggle on' : 'split-compare-toggle'}
+              data-test="toggle-wizard-split-compare"
+              aria-pressed={splitCompareOn}
+              disabled={!canWizardSplitCompare}
+              onClick={toggleSplitCompare}
+              title={
+                canWizardSplitCompare
+                  ? t('coord.viewbar.splitTitle')
+                  : t('coord.viewbar.splitDisabledTitle')
+              }
+            >
+              <Icon name="splitView" size={16} />
+              {t('coord.viewbar.splitLabel')}
+            </button>
+          </div>
+        )}
         {!hideModelKeys && (
           <div className="keys">
             <button

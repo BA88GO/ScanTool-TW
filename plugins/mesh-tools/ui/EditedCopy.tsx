@@ -4,6 +4,7 @@
 
 import { useStore } from '../../../src/state/store'
 import { useUnits } from '../../../src/app/useUnits'
+import { useT } from '../../../src/i18n'
 import { InfoDot } from '../../../src/ui/InfoDot'
 import { ExportMeshButton } from '../../../src/ui/ExportMeshButton'
 import type { MeshFormat } from '../../../src/core/exportMesh'
@@ -14,6 +15,7 @@ import { count } from './meshFormat'
  *  edits made on it, how large it is, and the buttons that take it into use
  *  or throw it away. */
 export function EditedCopy({ busy, onUse, onDiscard, onExport }: { busy: boolean; onUse: () => void; onDiscard: () => void; onExport: (format: MeshFormat) => void }) {
+  const { t } = useT()
   const pending = useMeshTools((s) => s.pending)
   const triangles = useMeshTools((s) => s.copyTriangles)
   const scanTriangles = useStore((s) => s.triangleCount)
@@ -23,18 +25,22 @@ export function EditedCopy({ busy, onUse, onDiscard, onExport }: { busy: boolean
   return (
     <div className="group" data-test="edited-copy">
       <div className="sec-head">
-        編輯複本
-        <InfoDot title="編輯複本">
+        {t('mesh.edited.title')}
+        <InfoDot title={t('mesh.edited.infoTitle')}>
           <p>
-            所有網格工具皆先在「編輯複本」上作業，其他工作區仍維持原本掃描件。點擊<b>套用至全工作區分析</b>後，新網格將成為全工作區的主掃描件；按 <b>Ctrl+Z</b> 可復原。
+            {t('mesh.edited.infoPre')}
+            <b>{t('mesh.edited.useForAnalysis')}</b>
+            {t('mesh.edited.infoMid')}
+            <b>Ctrl+Z</b>
+            {t('mesh.edited.infoPost')}
           </p>
         </InfoDot>
       </div>
       <div className="kv" data-test="edited-triangles">
-        <span className="name">三角面數</span>
+        <span className="name">{t('mesh.edited.triangles')}</span>
         <b>
           {count(triangles)}
-          <span className="dim"> · 原掃描件 {count(scanTriangles)}</span>
+          <span className="dim">{t('mesh.edited.scanInUse', { count: count(scanTriangles) })}</span>
         </b>
       </div>
       {pending.map((e, i) => (
@@ -44,26 +50,28 @@ export function EditedCopy({ busy, onUse, onDiscard, onExport }: { busy: boolean
         </div>
       ))}
       <p className="hint">
-        尚未套用至其他工作區。可透過下方視角列的<b>偏差色圖</b>檢視與原掃描件的差異。
+        {t('mesh.edited.hintPre')}
+        <b>{t('mesh.edited.deviation')}</b>
+        {t('mesh.edited.hintPost')}
       </p>
       <div className="toolrow">
-        <button data-test="discard-edited" disabled={busy} onClick={onDiscard} title="放棄此編輯複本（按 Ctrl+Z 可復原）">
-          放棄
+        <button data-test="discard-edited" disabled={busy} onClick={onDiscard} title={t('mesh.edited.discardTitle')}>
+          {t('mesh.edited.discard')}
         </button>
         <ExportMeshButton
           testId="export-edited"
           disabled={busy}
           onExport={onExport}
-          title="將此編輯複本匯出為 STL 或 3MF（保留目前對齊姿態）"
+          title={t('mesh.edited.exportTitle')}
         />
         <button
           className="primary"
           data-test="use-edited"
           disabled={busy}
           onClick={onUse}
-          title="以此編輯複本取代主掃描件，套用至所有工作區"
+          title={t('mesh.edited.useTitle')}
         >
-          套用至全工作區分析
+          {t('mesh.edited.useForAnalysis')}
         </button>
       </div>
     </div>

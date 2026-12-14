@@ -15,8 +15,11 @@ import { DroValue } from './DroValue'
 import { NameField, RefSelect } from './RefSelect'
 import { tintStyle } from './tint'
 import { useUnits } from '../app/useUnits'
+import { localizeFlatMethodHint, localizeMeasureName } from './measureZhTw'
+import { useT } from '../i18n'
 
 export function FlatDraftEditor() {
+  const { t, lang } = useT()
   const elements = useFlat((s) => s.elements)
   const draft = useFlat((s) => s.draft)
   const draftColor = useFlat(flatDraftColorOf)
@@ -46,9 +49,10 @@ export function FlatDraftEditor() {
   const frame = datum ? datumFrame(datum, pxPerMm, mirror) : null
   const minPicks = flatPicksNeeded(draft.method, draft.closed)
   const picks = draft.picks.length
-  const saveWord = edited ? 'save it' : 'create it'
+  const saveWord = t(edited ? 'ui.flatDraft.saveWordEdit' : 'ui.flatDraft.saveWordCreate')
+  const displayNoun = lang === 'en' ? noun : localizeMeasureName(FLAT_KIND_LABELS[draft.kind])
   const isSpline = draft.kind === 'spline'
-  const tangentsSet = draft.tangents.filter((t) => t !== null).length
+  const tangentsSet = draft.tangents.filter((tg) => tg !== null).length
   // An open spline with points enough to close: a click on its first pin does.
   const closesOnFirstPin = isSpline && !draft.closed && picks >= flatPicksNeeded(draft.method, true)
 
@@ -59,28 +63,36 @@ export function FlatDraftEditor() {
   // shows, since the readout keeps the fit.
   const pickHint =
     method.mode === 'construct'
-      ? method.hint
+      ? localizeFlatMethodHint(method.hint)
       : method.mode === 'seed' && draft.fit && draft.error
         ? draft.error
         : picks === 0
-          ? method.hint
+          ? localizeFlatMethodHint(method.hint)
           : method.mode === 'seed'
             ? draft.fit
-              ? `Click another stretch of the same edge to add it — the far side of a slot, a hole that breaks it — or ${saveWord}.`
-              : `${picks.toLocaleString('en-US')} edge points — not enough for a fit yet; click a longer stretch of edge.`
+              ? t('ui.flatDraft.hintSeedFit', { save: saveWord })
+              : t('ui.flatDraft.hintSeedMore', { count: picks.toLocaleString('en-US') })
             : method.mode === 'edge'
               ? draft.fit
-                ? `Click another edge or drag another box to add more edge points, or ${saveWord}.`
-                : `${picks.toLocaleString('en-US')} edge points — not enough for a fit yet; click a longer edge or drag a bigger box.`
+                ? t('ui.flatDraft.hintEdgeFit', { save: saveWord })
+                : t('ui.flatDraft.hintEdgeMore', { count: picks.toLocaleString('en-US') })
               : draft.kind === 'point'
-            ? `Drag the pin to move it, click to place it again, or ${saveWord}.`
+            ? t('ui.flatDraft.hintPoint', { save: saveWord })
             : isSpline
               ? picks < minPicks
-                ? `${minPicks - picks} more point${minPicks - picks === 1 ? '' : 's'} to go — in order along the curve. Pins can be dragged.`
-                : `Click to add the next point, or on the curve to insert one there${closesOnFirstPin ? '; click the first pin to close the curve' : ''}. Drag a handle to set the tangent at its point, click it to let it go free again, or ${saveWord}.`
+                ? t(minPicks - picks === 1 ? 'ui.flatDraft.hintSplineMoreOne' : 'ui.flatDraft.hintSplineMoreMany', {
+                    count: minPicks - picks,
+                  })
+                : t('ui.flatDraft.hintSplineReady', {
+                    close: closesOnFirstPin ? t('ui.flatDraft.hintSplineClose') : '',
+                    save: saveWord,
+                  })
               : picks < minPicks
-                ? `${minPicks - picks} more point${minPicks - picks === 1 ? '' : 's'} to go — spread them along the ${noun}. Pins can be dragged.`
-                : `More points refine the fit, drag a pin to move it, or ${saveWord}.`
+                ? t(minPicks - picks === 1 ? 'ui.flatDraft.hintMoreOne' : 'ui.flatDraft.hintMoreMany', {
+                    count: minPicks - picks,
+                    noun: displayNoun,
+                  })
+                : t('ui.flatDraft.hintRefine', { save: saveWord })
 
   // The slots a construction shows: its own, and for a repeating one, one
   // empty slot more once those are filled — where the next centre goes.
@@ -105,7 +117,7 @@ export function FlatDraftEditor() {
 
       {kindMethods.length > 1 && (
         <label className="field">
-          <span>Created</span>
+          <span>{t('ui.flatDraft.createdMethod')}</span>
           <select
             data-test="flat-draft-method"
             value={draft.method}

@@ -8,6 +8,8 @@
 // 5. Taubin 體積保持拉普拉斯平滑（0～5 次）＋ 裝配間隙法向外擴（預設 0.2 mm）
 // 6. 統一平底面投影（planeD = minProj - thickness）或等厚曲面殼拉伸，縫合側壁並驗證單一封閉流形（水密）
 
+import { t } from '../i18n'
+
 export type PatchExtrudeMode = 'average-normal' | 'vertex-normal'
 
 export interface PatchSourceMesh {
@@ -56,7 +58,7 @@ export interface PatchSolidResult {
 }
 
 export interface PatchNurbsGridOptions {
-  /** 規則網格採樣解析度（M × N，預設 48；常用 32 / 48 / 64） */
+  /** 規則網格採樣解析度（M × N，預設 48；常用 32 / 48 / 64 / 96 / 128） */
   gridResolution: number
   /** 2D 高度場拉普拉斯平滑次數（0 ～ 5，預設 1；0 為完全保留銳邊不做平滑） */
   smoothIterations: number
@@ -64,6 +66,26 @@ export interface PatchNurbsGridOptions {
   clearanceMm: number
   /** UV 包圍盒向外延伸餘量（mm，預設 2.0，確保曲面可完整切穿 CAD 實體） */
   uvMarginMm?: number
+}
+
+export interface PatchNurbsFrame {
+  /** 局部座標系原點（世界座標，單位 mm） */
+  origin: [number, number, number]
+  /** 曲面平均單位法向量 N（世界座標） */
+  normal: [number, number, number]
+  /** 有效採樣點之最小高度（含裝配間隙，單位 mm） */
+  minHeight: number
+  /** 有效採樣點之最大高度（含裝配間隙，單位 mm） */
+  maxHeight: number
+}
+
+export interface PatchNurbsDiagnostics {
+  /** 選區於緊密 UV 包圍盒內的有效面積覆蓋率（0.0 ～ 1.0） */
+  coverageRatio: number
+  /** 法線與平均法線夾角大於 70° 之陡峭面片比例（0.0 ～ 1.0） */
+  steepFaceRatio: number
+  /** 是否觸發防呆提醒（覆蓋率 < 65% 或陡峭面片 > 10%） */
+  warn: boolean
 }
 
 export interface PatchNurbsGridResult {
@@ -81,6 +103,8 @@ export interface PatchNurbsGridResult {
   validCells: number
   /** 總格點數（nu * nv） */
   totalCells: number
+  /** 局部投影座標系與原始高度範圍（供 B-Spline 控制點防過衝夾限使用） */
+  frame: PatchNurbsFrame
   /** 曲面控制點世界座標包圍盒（單位 mm） */
   bounds: { min: [number, number, number]; max: [number, number, number] }
 }
@@ -841,7 +865,7 @@ export function extractWatertightPatch(
   }
 
   if (selectedSet.size === 0) {
-    throw new Error('尚未塗抹選取任何網格區域，請先開啟筆刷並在模型上塗抹局部曲面。')
+    throw new Error(t('wiz.patch.errNoSelection'))
   }
 
   const m = worldMatrix && worldMatrix.length >= 16 ? worldMatrix : null
@@ -981,7 +1005,7 @@ export function extractWatertightPatch(
     if (selectedMask[i]) initialSelectedTris.push(localTris[i])
   }
   if (initialSelectedTris.length === 0) {
-    throw new Error('選取區域中沒有有效的非退化三角形，請擴大筆刷選取範圍。')
+    throw new Error(t('wiz.patch.errNoValidTris'))
   }
 
   if (options.extrudeMode === 'average-normal') {
@@ -1010,7 +1034,7 @@ export function extractWatertightPatch(
     if (selectedMask[i]) filledTris.push(localTris[i])
   }
   if (filledTris.length === 0) {
-    throw new Error('剔除倒扣面後無剩餘有效三角形，請調整選取範圍或改用「沿各點法向」模式。')
+    throw new Error(t('wiz.patch.errAllUndercut'))
   }
 
   // 步驟 4：僅保留最大單一連通區塊 → 統一法線繞序 → 純流形邊界清理（消除蝴蝶結非流形點）
@@ -1022,7 +1046,7 @@ export function extractWatertightPatch(
   manifoldTris = orientComponent(manifoldTris, weldedCoords, weldedVertCount)
 
   if (manifoldTris.length === 0) {
-    throw new Error('選取區域無法構成有效流形曲面，請多塗抹幾個相鄰三角面後重試。')
+    throw new Error(t('wiz.patch.errInvalidManifold'))
   }
 
   // 步驟 5：壓縮頂點索引（0 .. V-1）
@@ -1279,9 +1303,157 @@ export function buildBinaryStl(
   return out
 }
 
+/** 2D PCA 長寬比防呆門檻：僅當長寬比大於此值時才旋轉對齊至 PCA 主軸 */
+const PCA_ASPECT_RATIO_THRESHOLD = 1.3
+
+/**
+ * 以平均法向量 N 建立右手正交局部基底 (U, V)，並附帶長寬比防呆之 2D PCA 主軸自動對齊：
+ * - 先建立世界座標對齊的預設正交基底 (U0, V0)（滿足 U0 × V0 = N）。
+ * - 將選區所有頂點投影至 (U0, V0) 平面，計算 2D 質心與 2×2 共變異數矩陣求得主軸 (e1, e2)。
+ * - 僅當沿主軸的投影包圍盒長寬比 > 1.3（明顯呈長條狀）時，將 (U, V) 旋轉對齊至 (e1, e2)
+ *   並確保右手定則（U × V 與 N 同向）；否則維持原本世界座標對齊的 (U0, V0)。
+ */
+function computePcaAlignedUVBasis(
+  triCoords: Float64Array,
+  validTriCount: number,
+  ox: number,
+  oy: number,
+  oz: number,
+  nx: number,
+  ny: number,
+  nz: number,
+): {
+  ux: number; uy: number; uz: number
+  vx: number; vy: number; vz: number
+} {
+  // 預設世界座標對齊正交基底 (U0, V0)，保證 U0 × V0 = N
+  const refX = Math.abs(nz) < 0.9 ? 0 : 1
+  const refY = 0
+  const refZ = Math.abs(nz) < 0.9 ? 1 : 0
+  let u0x = refY * nz - refZ * ny
+  let u0y = refZ * nx - refX * nz
+  let u0z = refX * ny - refY * nx
+  const u0Len = Math.hypot(u0x, u0y, u0z)
+  u0x /= u0Len; u0y /= u0Len; u0z /= u0Len
+
+  const v0x = ny * u0z - nz * u0y
+  const v0y = nz * u0x - nx * u0z
+  const v0z = nx * u0y - ny * u0x
+
+  const pointCount = validTriCount * 3
+  if (pointCount < 3) {
+    return { ux: u0x, uy: u0y, uz: u0z, vx: v0x, vy: v0y, vz: v0z }
+  }
+
+  // 將所有選區頂點投影至 (U0, V0) 平面並求 2D 質心
+  const projU = new Float64Array(pointCount)
+  const projV = new Float64Array(pointCount)
+  let sumU = 0
+  let sumV = 0
+
+  for (let p = 0; p < pointCount; p++) {
+    const base = p * 3
+    const dx = triCoords[base] - ox
+    const dy = triCoords[base + 1] - oy
+    const dz = triCoords[base + 2] - oz
+    const u = dx * u0x + dy * u0y + dz * u0z
+    const v = dx * v0x + dy * v0y + dz * v0z
+    projU[p] = u
+    projV[p] = v
+    sumU += u
+    sumV += v
+  }
+
+  const meanU = sumU / pointCount
+  const meanV = sumV / pointCount
+
+  // 計算 2×2 共變異數矩陣
+  let cxx = 0
+  let cxy = 0
+  let cyy = 0
+  for (let p = 0; p < pointCount; p++) {
+    const du = projU[p] - meanU
+    const dv = projV[p] - meanV
+    cxx += du * du
+    cxy += du * dv
+    cyy += dv * dv
+  }
+  cxx /= pointCount
+  cxy /= pointCount
+  cyy /= pointCount
+
+  // 解析求解 2×2 對稱矩陣特徵向量：最大變異軸 e1 與次軸 e2（嚴格正交且 det = +1）
+  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy)
+  let c = Math.cos(theta)
+  let s = Math.sin(theta)
+  const var1 = cxx * c * c + 2 * cxy * c * s + cyy * s * s
+  const var2 = cxx * s * s - 2 * cxy * c * s + cyy * c * c
+  if (var2 > var1) {
+    const nextC = -s
+    const nextS = c
+    c = nextC
+    s = nextS
+  }
+
+  // 計算選區沿 (e1, e2) 方向的投影包圍盒長寬 len1, len2
+  let min1 = Infinity, max1 = -Infinity
+  let min2 = Infinity, max2 = -Infinity
+  for (let p = 0; p < pointCount; p++) {
+    const u = projU[p]
+    const v = projV[p]
+    const p1 = u * c + v * s
+    const p2 = -u * s + v * c
+    if (p1 < min1) min1 = p1; if (p1 > max1) max1 = p1
+    if (p2 < min2) min2 = p2; if (p2 > max2) max2 = p2
+  }
+
+  const len1 = max1 - min1
+  const len2 = max2 - min2
+  const aspectRatio = Math.max(len1, len2) / Math.max(Math.min(len1, len2), 1e-6)
+
+  // 長寬比防呆：接近正方形或圓形（<= 1.3）時維持原本世界座標對齊的 (U0, V0)
+  if (aspectRatio <= PCA_ASPECT_RATIO_THRESHOLD) {
+    return { ux: u0x, uy: u0y, uz: u0z, vx: v0x, vy: v0y, vz: v0z }
+  }
+
+  // 旋轉對齊至 PCA 主軸 (e1, e2)
+  let ux = c * u0x + s * v0x
+  let uy = c * u0y + s * v0y
+  let uz = c * u0z + s * v0z
+  const uLen = Math.hypot(ux, uy, uz)
+  if (uLen > 1e-12) {
+    ux /= uLen; uy /= uLen; uz /= uLen
+  } else {
+    return { ux: u0x, uy: u0y, uz: u0z, vx: v0x, vy: v0y, vz: v0z }
+  }
+
+  let vx = -s * u0x + c * v0x
+  let vy = -s * u0y + c * v0y
+  let vz = -s * u0z + c * v0z
+  const vLen = Math.hypot(vx, vy, vz)
+  if (vLen > 1e-12) {
+    vx /= vLen; vy /= vLen; vz /= vLen
+  } else {
+    return { ux: u0x, uy: u0y, uz: u0z, vx: v0x, vy: v0y, vz: v0z }
+  }
+
+  // 確保右手定則：(U × V) · N > 0
+  const crossX = uy * vz - uz * vy
+  const crossY = uz * vx - ux * vz
+  const crossZ = ux * vy - uy * vx
+  if (crossX * nx + crossY * ny + crossZ * nz < 0) {
+    vx = -vx
+    vy = -vy
+    vz = -vz
+  }
+
+  return { ux, uy, uz, vx, vy, vz }
+}
+
 /**
  * 2.5D 規則網格高度場重採樣（Grid Resampling）：
- * 將筆刷選取的局部三角形子網格（已套用世界對齊矩陣）投影至以平均法向 avgN 為 Z 軸的正交局部座標系 (U, V, N)，
+ * 將筆刷選取的局部三角形子網格（已套用世界對齊矩陣）投影至以平均法向 avgN 為 Z 軸的正交局部座標系 (U, V, N)
+ * （附帶長寬比 > 1.3 防呆之 2D PCA 主軸自動對齊），
  * 在向外延伸 2 mm 的 UV 包圍盒內建立均勻 M × N 規則控制點網格，對空白外緣以最近鄰平滑外推填補，
  * 經 2D 拉普拉斯平滑與裝配間隙外擴後轉回 3D 世界座標，供匯出標準 IGES Entity 128 NURBS 曲面。
  */
@@ -1302,7 +1474,7 @@ export function extractNurbsGridPatch(
   }
 
   if (selectedSet.size === 0) {
-    throw new Error('尚未塗抹選取任何網格區域，請先開啟筆刷並在模型上塗抹局部曲面。')
+    throw new Error(t('wiz.patch.errNoSelection'))
   }
 
   const m = worldMatrix && worldMatrix.length >= 16 ? worldMatrix : null
@@ -1355,7 +1527,7 @@ export function extractNurbsGridPatch(
   }
 
   if (validTriCount === 0) {
-    throw new Error('選取區域中沒有有效的非退化三角形，請擴大筆刷選取範圍。')
+    throw new Error(t('wiz.patch.errNoValidTris'))
   }
 
   const nLen = Math.hypot(sumNx, sumNy, sumNz)
@@ -1367,20 +1539,17 @@ export function extractNurbsGridPatch(
   const oy = sumCy / validTriCount
   const oz = sumCz / validTriCount
 
-  // 步驟 2：以 avgN 為局部 Z 軸建立右手正交座標系 (U, V, N)
-  // 選取不與 N 平行的參考軸 ref，U = normalize(ref × N)，V = N × U（保證 U × V = N）
-  const refX = Math.abs(nz) < 0.9 ? 0 : 1
-  const refY = 0
-  const refZ = Math.abs(nz) < 0.9 ? 1 : 0
-  let ux = refY * nz - refZ * ny
-  let uy = refZ * nx - refX * nz
-  let uz = refX * ny - refY * nx
-  const uLen = Math.hypot(ux, uy, uz)
-  ux /= uLen; uy /= uLen; uz /= uLen
-
-  const vx = ny * uz - nz * uy
-  const vy = nz * ux - nx * uz
-  const vz = nx * uy - ny * ux
+  // 步驟 2：以 avgN 為局部 Z 軸建立右手正交座標系 (U, V, N)（附長寬比防呆之 2D PCA 主軸對齊）
+  const { ux, uy, uz, vx, vy, vz } = computePcaAlignedUVBasis(
+    triCoords,
+    validTriCount,
+    ox,
+    oy,
+    oz,
+    nx,
+    ny,
+    nz,
+  )
 
   // 步驟 3：將所有選區三角形投影至 (u, v, h) 並計算 UV 包圍盒
   const triUVH = new Float64Array(validTriCount * 9)
@@ -1467,10 +1636,17 @@ export function extractNurbsGridPatch(
     }
   }
 
-  // 收集所有有效格點
+  // 收集所有有效格點並記錄原始高度上下界（供 B-Spline 控制點防過衝夾限使用）
   const validIndices: number[] = []
+  let origMinH = Infinity
+  let origMaxH = -Infinity
   for (let idx = 0; idx < totalCells; idx++) {
-    if (validGrid[idx]) validIndices.push(idx)
+    if (validGrid[idx]) {
+      validIndices.push(idx)
+      const hVal = heightGrid[idx]
+      if (hVal < origMinH) origMinH = hVal
+      if (hVal > origMaxH) origMaxH = hVal
+    }
   }
 
   if (validIndices.length === 0) {
@@ -1480,39 +1656,76 @@ export function extractNurbsGridPatch(
       const base = t * 9
       sumH += (triUVH[base + 2] + triUVH[base + 5] + triUVH[base + 8]) / 3
     }
-    heightGrid.fill(sumH / validTriCount)
+    const avgH = sumH / validTriCount
+    heightGrid.fill(avgH)
+    origMinH = avgH
+    origMaxH = avgH
   } else {
-    // 步驟 6：對落在選區外緣空白處的格點，以最近鄰有效點向外填補
-    const validI = new Int32Array(validIndices.length)
-    const validJ = new Int32Array(validIndices.length)
-    for (let k = 0; k < validIndices.length; k++) {
-      const vIdx = validIndices[k]
-      validI[k] = vIdx % nu
-      validJ[k] = Math.floor(vIdx / nu)
-    }
+    // 步驟 6：對未命中的空白格點以 O(nu * nv) 雙向 Chamfer 距離場快速尋找最近有效點並填補
+    const nearI = new Int32Array(totalCells).fill(-1)
+    const nearJ = new Int32Array(totalCells).fill(-1)
+    const bestDist = new Float64Array(totalCells).fill(Infinity)
 
     for (let j = 0; j < nv; j++) {
       for (let i = 0; i < nu; i++) {
         const idx = j * nu + i
-        if (validGrid[idx]) continue
-        let bestDistSq = Infinity
-        let bestH = 0
-        for (let k = 0; k < validIndices.length; k++) {
-          const di = (i - validI[k]) * du
-          const dj = (j - validJ[k]) * dv
-          const dSq = di * di + dj * dj
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq
-            bestH = heightGrid[validIndices[k]]
-          }
+        if (validGrid[idx]) {
+          nearI[idx] = i
+          nearJ[idx] = j
+          bestDist[idx] = 0
         }
-        heightGrid[idx] = bestH
       }
     }
 
-    // 對外推空白區域執行 2 次平滑過渡，使外緣延伸自然平順無階梯折角
+    const tryRelax = (idx: number, i: number, j: number, nbIdx: number) => {
+      const si = nearI[nbIdx]
+      if (si < 0) return
+      const sj = nearJ[nbIdx]
+      const di = (i - si) * du
+      const dj = (j - sj) * dv
+      const dSq = di * di + dj * dj
+      if (dSq < bestDist[idx]) {
+        bestDist[idx] = dSq
+        nearI[idx] = si
+        nearJ[idx] = sj
+      }
+    }
+
+    // 正向掃描（左上 → 右下）
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const idx = j * nu + i
+        if (validGrid[idx]) continue
+        if (i > 0) tryRelax(idx, i, j, idx - 1)
+        if (j > 0) tryRelax(idx, i, j, idx - nu)
+        if (i > 0 && j > 0) tryRelax(idx, i, j, idx - nu - 1)
+        if (i < nu - 1 && j > 0) tryRelax(idx, i, j, idx - nu + 1)
+      }
+    }
+    // 反向掃描（右下 → 左上）
+    for (let j = nv - 1; j >= 0; j--) {
+      for (let i = nu - 1; i >= 0; i--) {
+        const idx = j * nu + i
+        if (validGrid[idx]) continue
+        if (i < nu - 1) tryRelax(idx, i, j, idx + 1)
+        if (j < nv - 1) tryRelax(idx, i, j, idx + nu)
+        if (i < nu - 1 && j < nv - 1) tryRelax(idx, i, j, idx + nu + 1)
+        if (i > 0 && j < nv - 1) tryRelax(idx, i, j, idx + nu - 1)
+      }
+    }
+
+    for (let idx = 0; idx < totalCells; idx++) {
+      if (validGrid[idx]) continue
+      const si = nearI[idx]
+      const sj = nearJ[idx]
+      if (si >= 0 && sj >= 0) {
+        heightGrid[idx] = heightGrid[sj * nu + si]
+      }
+    }
+
+    // 對未命中的空白格點執行 4 次純平滑擴散（固定有效格點不動），平順銜接陡坡與空洞邊緣
     const extTmp = new Float64Array(totalCells)
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 4; pass++) {
       extTmp.set(heightGrid)
       for (let j = 0; j < nv; j++) {
         for (let i = 0; i < nu; i++) {
@@ -1524,7 +1737,7 @@ export function extractNurbsGridPatch(
           if (i < nu - 1) { sum += heightGrid[idx + 1]; cnt++ }
           if (j > 0) { sum += heightGrid[idx - nu]; cnt++ }
           if (j < nv - 1) { sum += heightGrid[idx + nu]; cnt++ }
-          if (cnt > 0) extTmp[idx] = heightGrid[idx] * 0.5 + (sum / cnt) * 0.5
+          if (cnt > 0) extTmp[idx] = sum / cnt
         }
       }
       heightGrid.set(extTmp)
@@ -1585,9 +1798,204 @@ export function extractNurbsGridPatch(
     points,
     validCells: validIndices.length,
     totalCells,
+    frame: {
+      origin: [ox, oy, oz],
+      normal: [nx, ny, nz],
+      minHeight: origMinH + clearance,
+      maxHeight: origMaxH + clearance,
+    },
     bounds: {
       min: [minX, minY, minZ],
       max: [maxX, maxY, maxZ],
     },
+  }
+}
+
+/** 法線與平均法線夾角大於 70° 之餘弦門檻（cos 70° ≈ 0.34202） */
+const STEEP_NORMAL_COS_THRESHOLD = Math.cos((70 * Math.PI) / 180)
+
+/**
+ * 輕量評估目前筆刷選區是否適合單張 NURBS 曲面擬合（純前端唯讀運算）：
+ * - 有效覆蓋率（緊密 UV 包圍盒 32×32 格網命中比例）低於 65%（如大型空洞、C 字型）
+ * - 或陡峭折邊比例（面法線與平均法線夾角 > 70° 的面片超過 10%）
+ * 觸發任一條件時 warn = true，供 UI 顯示提醒但不阻擋匯出。
+ */
+export function analyzePatchNurbsShape(
+  mesh: PatchSourceMesh,
+  selectedTriangles: ReadonlySet<number>,
+  worldMatrix: ArrayLike<number> | null,
+): PatchNurbsDiagnostics | null {
+  if (selectedTriangles.size === 0) return null
+
+  const { positions, indices } = mesh
+  const totalMeshTris = Math.floor(indices.length / 3)
+  const m = worldMatrix && worldMatrix.length >= 16 ? worldMatrix : null
+  const flipWinding = m ? det3x3(m) < 0 : false
+
+  const triCoords = new Float64Array(selectedTriangles.size * 9)
+  const triUnitNormals = new Float64Array(selectedTriangles.size * 3)
+  let validTriCount = 0
+  let sumNx = 0, sumNy = 0, sumNz = 0
+  let sumCx = 0, sumCy = 0, sumCz = 0
+
+  const transformPoint = (srcIdx: number): [number, number, number] => {
+    const lx = positions[srcIdx * 3]
+    const ly = positions[srcIdx * 3 + 1]
+    const lz = positions[srcIdx * 3 + 2]
+    if (!m) return [lx, ly, lz]
+    return [
+      m[0] * lx + m[4] * ly + m[8] * lz + m[12],
+      m[1] * lx + m[5] * ly + m[9] * lz + m[13],
+      m[2] * lx + m[6] * ly + m[10] * lz + m[14],
+    ]
+  }
+
+  for (const fi of selectedTriangles) {
+    if (fi < 0 || fi >= totalMeshTris) continue
+    const ia = indices[fi * 3]
+    const ib = indices[fi * 3 + (flipWinding ? 2 : 1)]
+    const ic = indices[fi * 3 + (flipWinding ? 1 : 2)]
+    const [ax, ay, az] = transformPoint(ia)
+    const [bx, by, bz] = transformPoint(ib)
+    const [cx, cy, cz] = transformPoint(ic)
+
+    const ux = bx - ax, uy = by - ay, uz = bz - az
+    const vx = cx - ax, vy = cy - ay, vz = cz - az
+    const nx = uy * vz - uz * vy
+    const ny = uz * vx - ux * vz
+    const nz = ux * vy - uy * vx
+    const nLen = Math.hypot(nx, ny, nz)
+    if (nLen < 1e-6) continue
+
+    const base = validTriCount * 9
+    triCoords[base] = ax; triCoords[base + 1] = ay; triCoords[base + 2] = az
+    triCoords[base + 3] = bx; triCoords[base + 4] = by; triCoords[base + 5] = bz
+    triCoords[base + 6] = cx; triCoords[base + 7] = cy; triCoords[base + 8] = cz
+
+    const nBase = validTriCount * 3
+    triUnitNormals[nBase] = nx / nLen
+    triUnitNormals[nBase + 1] = ny / nLen
+    triUnitNormals[nBase + 2] = nz / nLen
+
+    validTriCount++
+    sumNx += nx; sumNy += ny; sumNz += nz
+    sumCx += (ax + bx + cx) / 3
+    sumCy += (ay + by + cy) / 3
+    sumCz += (az + bz + cz) / 3
+  }
+
+  if (validTriCount === 0) return null
+
+  const avgNLen = Math.hypot(sumNx, sumNy, sumNz)
+  const avgNx = avgNLen > 1e-12 ? sumNx / avgNLen : 0
+  const avgNy = avgNLen > 1e-12 ? sumNy / avgNLen : 0
+  const avgNz = avgNLen > 1e-12 ? sumNz / avgNLen : 1
+
+  // 1. 計算陡峭折邊比例（法線與平均法線夾角 > 70°）
+  let steepCount = 0
+  for (let t = 0; t < validTriCount; t++) {
+    const nBase = t * 3
+    const dot =
+      triUnitNormals[nBase] * avgNx +
+      triUnitNormals[nBase + 1] * avgNy +
+      triUnitNormals[nBase + 2] * avgNz
+    if (dot < STEEP_NORMAL_COS_THRESHOLD) {
+      steepCount++
+    }
+  }
+  const steepFaceRatio = steepCount / validTriCount
+
+  // 2. 建立局部正交座標系 (U, V, N)（同步採用防呆 2D PCA 主軸對齊）並於緊密 UV 包圍盒上以 32×32 格網估算有效覆蓋率
+  const ox = sumCx / validTriCount
+  const oy = sumCy / validTriCount
+  const oz = sumCz / validTriCount
+
+  const { ux, uy, uz, vx, vy, vz } = computePcaAlignedUVBasis(
+    triCoords,
+    validTriCount,
+    ox,
+    oy,
+    oz,
+    avgNx,
+    avgNy,
+    avgNz,
+  )
+
+  const triUV = new Float64Array(validTriCount * 6)
+  let uMin = Infinity, uMax = -Infinity
+  let vMin = Infinity, vMax = -Infinity
+
+  for (let t = 0; t < validTriCount; t++) {
+    const base = t * 9
+    const uvBase = t * 6
+    for (let k = 0; k < 3; k++) {
+      const dx = triCoords[base + k * 3] - ox
+      const dy = triCoords[base + k * 3 + 1] - oy
+      const dz = triCoords[base + k * 3 + 2] - oz
+      const u = dx * ux + dy * uy + dz * uz
+      const v = dx * vx + dy * vy + dz * vz
+      triUV[uvBase + k * 2] = u
+      triUV[uvBase + k * 2 + 1] = v
+      if (u < uMin) uMin = u; if (u > uMax) uMax = u
+      if (v < vMin) vMin = v; if (v > vMax) vMax = v
+    }
+  }
+
+  const uSpan = uMax - uMin
+  const vSpan = vMax - vMin
+  if (uSpan < 1e-6 || vSpan < 1e-6) {
+    return {
+      coverageRatio: 1,
+      steepFaceRatio,
+      warn: steepFaceRatio > 0.1,
+    }
+  }
+
+  const gridRes = 32
+  const du = uSpan / (gridRes - 1)
+  const dv = vSpan / (gridRes - 1)
+  const hitGrid = new Uint8Array(gridRes * gridRes)
+
+  for (let t = 0; t < validTriCount; t++) {
+    const uvBase = t * 6
+    const u0 = triUV[uvBase], v0 = triUV[uvBase + 1]
+    const u1 = triUV[uvBase + 2], v1 = triUV[uvBase + 3]
+    const u2 = triUV[uvBase + 4], v2 = triUV[uvBase + 5]
+
+    const denom = (v1 - v2) * (u0 - u2) + (u2 - u1) * (v0 - v2)
+    if (Math.abs(denom) < 1e-12) continue
+    const invDenom = 1 / denom
+
+    const iMin = Math.max(0, Math.floor((Math.min(u0, u1, u2) - uMin) / du))
+    const iMax = Math.min(gridRes - 1, Math.ceil((Math.max(u0, u1, u2) - uMin) / du))
+    const jMin = Math.max(0, Math.floor((Math.min(v0, v1, v2) - vMin) / dv))
+    const jMax = Math.min(gridRes - 1, Math.ceil((Math.max(v0, v1, v2) - vMin) / dv))
+
+    for (let j = jMin; j <= jMax; j++) {
+      const vg = vMin + j * dv
+      for (let i = iMin; i <= iMax; i++) {
+        const idx = j * gridRes + i
+        if (hitGrid[idx]) continue
+        const ug = uMin + i * du
+        const w0 = ((v1 - v2) * (ug - u2) + (u2 - u1) * (vg - v2)) * invDenom
+        if (w0 < -1e-6) continue
+        const w1 = ((v2 - v0) * (ug - u2) + (u0 - u2) * (vg - v2)) * invDenom
+        if (w1 < -1e-6) continue
+        if (1 - w0 - w1 < -1e-6) continue
+        hitGrid[idx] = 1
+      }
+    }
+  }
+
+  let hitCount = 0
+  for (let i = 0; i < hitGrid.length; i++) {
+    if (hitGrid[i]) hitCount++
+  }
+  const coverageRatio = hitCount / hitGrid.length
+
+  return {
+    coverageRatio,
+    steepFaceRatio,
+    warn: coverageRatio < 0.65 || steepFaceRatio > 0.1,
   }
 }

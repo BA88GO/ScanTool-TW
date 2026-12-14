@@ -52,7 +52,7 @@ export function spreadLabels(labelDom: HTMLElement, gap = 2): void {
   // side the section view cuts away — which would measure at nothing, and
   // be measured again every frame for it.
   const els = Array.from(labelDom.querySelectorAll<HTMLElement>('.viewport-label')).filter(
-    (el) => el.style.display !== 'none' && !el.classList?.contains('cut-away'),
+    (el) => el.style.display !== 'none' && !el.classList?.contains('cut-away') && el.dataset.dragged !== '1',
   )
   if (els.length < 2) {
     for (const el of els) el.style.top = ''

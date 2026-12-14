@@ -4,12 +4,14 @@
 // 2. 孔距整數化（0.5 / 1.0 mm 倍數，±0.15 mm）偵測、一鍵微調對齊與圓周陣列（BCD，>=3 孔，半徑誤差 < 0.25 mm）偵測
 // 3. 擬合誤差紅黃綠著色（計算簡化／歸整實體與原始未簡化剖面之 2D 最近距離，<0.05 / 0.05~0.15 / >0.15 mm）
 
+import { t } from '../i18n'
 import type { Section } from '../state/sectionModel'
 import {
   allocEntityId,
   arcSweep,
   cloneEntities,
   entityStartEnd,
+  extractSection2D,
   type ArcEntity2D,
   type CircleEntity2D,
   type LineEntity2D,
@@ -29,29 +31,55 @@ export interface MetricStandardHole {
   category: 'clearance' | 'pin'
 }
 
+function pinHole(diameterMm: number): MetricStandardHole {
+  const d = diameterMm.toFixed(1)
+  return {
+    diameterMm,
+    category: 'pin',
+    get spec(): string {
+      return t('wiz.snap.pinHole', { d })
+    },
+  }
+}
+
+function clearanceHole(
+  diameterMm: number,
+  size: number,
+  fit: 'close' | 'standard',
+): MetricStandardHole {
+  const key = fit === 'close' ? 'wiz.snap.clearanceClose' : 'wiz.snap.clearanceStandard'
+  return {
+    diameterMm,
+    category: 'clearance',
+    get spec(): string {
+      return t(key, { size })
+    },
+  }
+}
+
 /** 內建公制標準孔表（M3～M12 常用過孔與標準銷孔） */
 export const METRIC_STANDARD_HOLES: readonly MetricStandardHole[] = [
-  { diameterMm: 3.0, spec: 'Ø3.0 銷孔', category: 'pin' },
-  { diameterMm: 3.2, spec: 'M3 緊配過孔', category: 'clearance' },
-  { diameterMm: 3.4, spec: 'M3 標準過孔', category: 'clearance' },
-  { diameterMm: 4.0, spec: 'Ø4.0 銷孔', category: 'pin' },
-  { diameterMm: 4.2, spec: 'M4 緊配過孔', category: 'clearance' },
-  { diameterMm: 4.5, spec: 'M4 標準過孔', category: 'clearance' },
-  { diameterMm: 5.0, spec: 'Ø5.0 銷孔', category: 'pin' },
-  { diameterMm: 5.2, spec: 'M5 緊配過孔', category: 'clearance' },
-  { diameterMm: 5.5, spec: 'M5 標準過孔', category: 'clearance' },
-  { diameterMm: 6.0, spec: 'Ø6.0 銷孔', category: 'pin' },
-  { diameterMm: 6.3, spec: 'M6 緊配過孔', category: 'clearance' },
-  { diameterMm: 6.6, spec: 'M6 標準過孔', category: 'clearance' },
-  { diameterMm: 8.0, spec: 'Ø8.0 銷孔', category: 'pin' },
-  { diameterMm: 8.4, spec: 'M8 緊配過孔', category: 'clearance' },
-  { diameterMm: 9.0, spec: 'M8 標準過孔', category: 'clearance' },
-  { diameterMm: 10.0, spec: 'Ø10.0 銷孔', category: 'pin' },
-  { diameterMm: 10.5, spec: 'M10 緊配過孔', category: 'clearance' },
-  { diameterMm: 11.0, spec: 'M10 標準過孔', category: 'clearance' },
-  { diameterMm: 12.0, spec: 'Ø12.0 銷孔', category: 'pin' },
-  { diameterMm: 13.0, spec: 'M12 緊配過孔', category: 'clearance' },
-  { diameterMm: 13.5, spec: 'M12 標準過孔', category: 'clearance' },
+  pinHole(3.0),
+  clearanceHole(3.2, 3, 'close'),
+  clearanceHole(3.4, 3, 'standard'),
+  pinHole(4.0),
+  clearanceHole(4.2, 4, 'close'),
+  clearanceHole(4.5, 4, 'standard'),
+  pinHole(5.0),
+  clearanceHole(5.2, 5, 'close'),
+  clearanceHole(5.5, 5, 'standard'),
+  pinHole(6.0),
+  clearanceHole(6.3, 6, 'close'),
+  clearanceHole(6.6, 6, 'standard'),
+  pinHole(8.0),
+  clearanceHole(8.4, 8, 'close'),
+  clearanceHole(9.0, 8, 'standard'),
+  pinHole(10.0),
+  clearanceHole(10.5, 10, 'close'),
+  clearanceHole(11.0, 10, 'standard'),
+  pinHole(12.0),
+  clearanceHole(13.0, 12, 'close'),
+  clearanceHole(13.5, 12, 'standard'),
 ]
 
 /** 實測孔徑與公制標準孔表的最大吸附誤差（mm） */
@@ -329,10 +357,25 @@ interface EndpointCluster {
   refs: { entityId: number; which: 'start' | 'end' }[]
 }
 
+interface OpenMixedChain {
+  entities: (LineEntity2D | ArcEntity2D)[]
+  startPt: Vec2D
+  endPt: Vec2D
+  length: number
+}
+
+function entityApproxLength(e: LineEntity2D | ArcEntity2D): number {
+  if (e.kind === 'line') return Math.hypot(e.x2 - e.x1, e.y2 - e.y1)
+  return Math.abs(arcSweep(e)) * e.r
+}
+
 function buildMixedLoops(entities: readonly (LineEntity2D | ArcEntity2D)[]): (LineEntity2D | ArcEntity2D)[][] {
   if (entities.length === 0) return []
-  const tol = LOOP_CONNECT_TOL
-  const cellSize = Math.max(tol * 2, 0.05)
+
+  // 第一階段：採極嚴格容差（5e-7 mm，小於 EPS=1e-6）做無損頭尾拓樸串接，
+  // 確保未簡化高密度掃描剖面的極短線段（< 0.08 mm）絕不會誤併成假分岔點。
+  const tightTol = 5e-7
+  const cellSize = 0.05
   const grid = new Map<string, number[]>()
   const clusters: EndpointCluster[] = []
   const keyOf = (gx: number, gy: number) => `${gx},${gy}`
@@ -341,7 +384,7 @@ function buildMixedLoops(entities: readonly (LineEntity2D | ArcEntity2D)[]): (Li
     const gx = Math.floor(x / cellSize)
     const gy = Math.floor(y / cellSize)
     let bestIdx = -1
-    let bestDist = tol
+    let bestDist = tightTol
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         const bucket = grid.get(keyOf(gx + dx, gy + dy))
@@ -374,12 +417,15 @@ function buildMixedLoops(entities: readonly (LineEntity2D | ArcEntity2D)[]): (Li
   }
 
   const edges: LoopEdge[] = []
+  const edgeLens: number[] = []
   const nodeEdges: number[][] = []
   const ensureNode = (ci: number) => {
     while (nodeEdges.length <= ci) nodeEdges.push([])
   }
 
   for (const e of entities) {
+    const len = entityApproxLength(e)
+    if (len <= EPS) continue
     const se = entityStartEnd(e)
     if (!se) continue
     const u = addEp(e.id, 'start', se.start.x, se.start.y)
@@ -387,52 +433,166 @@ function buildMixedLoops(entities: readonly (LineEntity2D | ArcEntity2D)[]): (Li
     ensureNode(Math.max(u, v))
     const edgeIdx = edges.length
     edges.push({ entity: e, u, v })
+    edgeLens.push(len)
     nodeEdges[u].push(edgeIdx)
     if (v !== u) nodeEdges[v].push(edgeIdx)
   }
 
-  // 追蹤僅由度數為 2 的節點構成之封閉簡單迴路（孤立孔洞最常見型態）
   const usedEdge = new Uint8Array(edges.length)
-  const loops: (LineEntity2D | ArcEntity2D)[][] = []
+  const closedLoops: (LineEntity2D | ArcEntity2D)[][] = []
+  const openChains: OpenMixedChain[] = []
 
-  for (let ei = 0; ei < edges.length; ei++) {
-    if (usedEdge[ei]) continue
-    const first = edges[ei]
+  const traceFrom = (startNode: number, firstEdgeIdx: number) => {
+    const first = edges[firstEdgeIdx]
+    usedEdge[firstEdgeIdx] = 1
     if (first.u === first.v) {
-      usedEdge[ei] = 1
-      loops.push([first.entity])
-      continue
+      closedLoops.push([first.entity])
+      return
     }
-    if (nodeEdges[first.u].length !== 2 || nodeEdges[first.v].length !== 2) continue
-
-    const startNode = first.u
-    let curNode = first.v
-    let curEdge = ei
     const collected: (LineEntity2D | ArcEntity2D)[] = [first.entity]
-    usedEdge[ei] = 1
-    let closed = false
+    let totalLen = edgeLens[firstEdgeIdx]
+    let curNode = first.u === startNode ? first.v : first.u
 
     while (true) {
       if (curNode === startNode) {
-        closed = true
-        break
+        closedLoops.push(collected)
+        return
       }
       if (nodeEdges[curNode].length !== 2) break
-      const nextEdge = nodeEdges[curNode][0] === curEdge ? nodeEdges[curNode][1] : nodeEdges[curNode][0]
-      if (usedEdge[nextEdge]) break
+      const nextEdge = nodeEdges[curNode].find((ei) => !usedEdge[ei])
+      if (nextEdge === undefined) break
       usedEdge[nextEdge] = 1
       const ed = edges[nextEdge]
       collected.push(ed.entity)
+      totalLen += edgeLens[nextEdge]
       curNode = ed.u === curNode ? ed.v : ed.u
-      curEdge = nextEdge
     }
 
-    if (closed && collected.length >= 2) {
-      loops.push(collected)
+    const sCl = clusters[startNode]
+    const eCl = clusters[curNode]
+    openChains.push({
+      entities: collected,
+      startPt: { x: sCl.x, y: sCl.y },
+      endPt: { x: eCl.x, y: eCl.y },
+      length: totalLen,
+    })
+  }
+
+  // 先從所有非度數-2 的節點（端點與分岔點）追蹤
+  for (let ni = 0; ni < nodeEdges.length; ni++) {
+    if (nodeEdges[ni].length === 2) continue
+    for (const ei of nodeEdges[ni]) {
+      if (!usedEdge[ei]) traceFrom(ni, ei)
     }
   }
 
-  return loops
+  // 再追蹤剩餘全為度數-2 的純封閉迴路
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (!usedEdge[ei]) traceFrom(edges[ei].u, ei)
+  }
+
+  // 第二階段：僅針對剩餘開放鏈的真正端點做漸進式縫合與閉合（保留所有原始 entity 參考）
+  if (openChains.length > 0) {
+    const stages = [1e-4, 1e-2, LOOP_CONNECT_TOL, 0.15]
+    let active = openChains
+
+    const tryCloseSelf = (tol: number) => {
+      const next: OpenMixedChain[] = []
+      for (const ch of active) {
+        const d = Math.hypot(ch.endPt.x - ch.startPt.x, ch.endPt.y - ch.startPt.y)
+        if (d <= tol && ch.length > d * 2.2 && ch.entities.length >= 2) {
+          closedLoops.push(ch.entities)
+        } else {
+          next.push(ch)
+        }
+      }
+      active = next
+    }
+
+    for (const tol of stages) {
+      tryCloseSelf(tol)
+      let mergedAny = true
+      while (mergedAny && active.length >= 2) {
+        mergedAny = false
+        let bestI = -1
+        let bestJ = -1
+        let bestMode = 0 // 0: endI-startJ, 1: endI-endJ, 2: startI-startJ, 3: startI-endJ
+        let bestDist = tol
+
+        for (let i = 0; i < active.length; i++) {
+          const a = active[i]
+          for (let j = i + 1; j < active.length; j++) {
+            const b = active[j]
+            const d0 = Math.hypot(a.endPt.x - b.startPt.x, a.endPt.y - b.startPt.y)
+            if (d0 <= bestDist) {
+              bestDist = d0
+              bestI = i
+              bestJ = j
+              bestMode = 0
+            }
+            const d1 = Math.hypot(a.endPt.x - b.endPt.x, a.endPt.y - b.endPt.y)
+            if (d1 <= bestDist) {
+              bestDist = d1
+              bestI = i
+              bestJ = j
+              bestMode = 1
+            }
+            const d2 = Math.hypot(a.startPt.x - b.startPt.x, a.startPt.y - b.startPt.y)
+            if (d2 <= bestDist) {
+              bestDist = d2
+              bestI = i
+              bestJ = j
+              bestMode = 2
+            }
+            const d3 = Math.hypot(a.startPt.x - b.endPt.x, a.startPt.y - b.endPt.y)
+            if (d3 <= bestDist) {
+              bestDist = d3
+              bestI = i
+              bestJ = j
+              bestMode = 3
+            }
+          }
+        }
+
+        if (bestI >= 0 && bestJ >= 0) {
+          const a = active[bestI]
+          const b = active[bestJ]
+          let mergedEntities: (LineEntity2D | ArcEntity2D)[]
+          let startPt: Vec2D
+          let endPt: Vec2D
+          if (bestMode === 0) {
+            mergedEntities = [...a.entities, ...b.entities]
+            startPt = a.startPt
+            endPt = b.endPt
+          } else if (bestMode === 1) {
+            mergedEntities = [...a.entities, ...[...b.entities].reverse()]
+            startPt = a.startPt
+            endPt = b.startPt
+          } else if (bestMode === 2) {
+            mergedEntities = [...[...a.entities].reverse(), ...b.entities]
+            startPt = a.endPt
+            endPt = b.endPt
+          } else {
+            mergedEntities = [...b.entities, ...a.entities]
+            startPt = b.startPt
+            endPt = a.endPt
+          }
+          const mergedLen = a.length + b.length + bestDist
+          active.splice(bestJ, 1)
+          const closeD = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y)
+          if (closeD <= tol && mergedLen > closeD * 2.2 && mergedEntities.length >= 2) {
+            closedLoops.push(mergedEntities)
+            active.splice(bestI, 1)
+          } else {
+            active[bestI] = { entities: mergedEntities, startPt, endPt, length: mergedLen }
+          }
+          mergedAny = true
+        }
+      }
+    }
+  }
+
+  return closedLoops
 }
 
 /** 依弧長均勻取樣封閉迴路上的點列（避免點密度不均導致圓心偏移） */
@@ -445,12 +605,32 @@ function sampleLoopUniform(loop: readonly (LineEntity2D | ArcEntity2D)[], target
   const orderedPts: Vec2D[] = []
   let prevEnd: Vec2D | null = null
 
-  const pushEntityPts = (e: LineEntity2D | ArcEntity2D) => {
+  // 若有 >= 2 條實體，先對齊第一條的方向使其終點銜接第二條，避免首段反轉造成跳線
+  let firstReverse = false
+  if (loop.length >= 2) {
+    const se0 = entityStartEnd(loop[0])
+    const se1 = entityStartEnd(loop[1])
+    if (se0 && se1) {
+      const distEnd = Math.min(
+        Math.hypot(se0.end.x - se1.start.x, se0.end.y - se1.start.y),
+        Math.hypot(se0.end.x - se1.end.x, se0.end.y - se1.end.y),
+      )
+      const distStart = Math.min(
+        Math.hypot(se0.start.x - se1.start.x, se0.start.y - se1.start.y),
+        Math.hypot(se0.start.x - se1.end.x, se0.start.y - se1.end.y),
+      )
+      if (distStart < distEnd) firstReverse = true
+    }
+  }
+
+  const pushEntityPts = (e: LineEntity2D | ArcEntity2D, forceReverse = false) => {
     if (e.kind === 'line') {
       const s = { x: e.x1, y: e.y1 }
       const t = { x: e.x2, y: e.y2 }
       const reverse =
-        prevEnd !== null && Math.hypot(t.x - prevEnd.x, t.y - prevEnd.y) < Math.hypot(s.x - prevEnd.x, s.y - prevEnd.y)
+        prevEnd === null
+          ? forceReverse
+          : Math.hypot(t.x - prevEnd.x, t.y - prevEnd.y) < Math.hypot(s.x - prevEnd.x, s.y - prevEnd.y)
       const a = reverse ? t : s
       const b = reverse ? s : t
       if (orderedPts.length === 0) orderedPts.push(a)
@@ -460,8 +640,10 @@ function sampleLoopUniform(loop: readonly (LineEntity2D | ArcEntity2D)[], target
       const se = entityStartEnd(e)!
       const sweep = arcSweep(e)
       const reverse =
-        prevEnd !== null &&
-        Math.hypot(se.end.x - prevEnd.x, se.end.y - prevEnd.y) < Math.hypot(se.start.x - prevEnd.x, se.start.y - prevEnd.y)
+        prevEnd === null
+          ? forceReverse
+          : Math.hypot(se.end.x - prevEnd.x, se.end.y - prevEnd.y) <
+            Math.hypot(se.start.x - prevEnd.x, se.start.y - prevEnd.y)
       const steps = Math.max(6, Math.ceil((Math.abs(sweep) * 36) / (Math.PI * 2)))
       for (let i = 0; i <= steps; i++) {
         const frac = reverse ? 1 - i / steps : i / steps
@@ -474,7 +656,7 @@ function sampleLoopUniform(loop: readonly (LineEntity2D | ArcEntity2D)[], target
     }
   }
 
-  for (const e of loop) pushEntityPts(e)
+  for (let i = 0; i < loop.length; i++) pushEntityPts(loop[i], i === 0 && firstReverse)
 
   if (orderedPts.length < 3) return { samples: orderedPts, perimeter: 0, area: 0 }
 
@@ -572,9 +754,9 @@ export function detectCircularHoles(entities: readonly SectionEntity2D[]): Detec
   // 2. 掃描由線段／圓弧組成的封閉類圓形迴路
   const loops = buildMixedLoops(openKind)
   for (const loop of loops) {
-    // 僅由 2~5 條純直線組成的多邊形（如三角形、矩形、五邊形）絕非掃描圓孔
+    // 僅由少於 8 條純直線組成的多邊形（如三角形、矩形、六邊形）非掃描圓孔
     const hasArc = loop.some((e) => e.kind === 'arc')
-    if (!hasArc && loop.length < 7) continue
+    if (!hasArc && loop.length < 8) continue
 
     const { samples, perimeter, area } = sampleLoopUniform(loop, 72)
     if (samples.length < 8 || perimeter < 4.5 || area <= EPS) continue
@@ -864,16 +1046,30 @@ export function alignHoleDistances(
     if (maxStep < 1e-5) break
   }
 
-  // 建立 entityId -> (dx, dy) 位移表
+  // 建立 entityId -> (dx, dy) 位移表；若目標孔位尚未歸整為 CIRCLE，直接將整圈原始碎線段替換為乾淨標準圓
   const shiftByEntityId = new Map<number, Vec2D>()
+  const removeIds = new Set<number>()
+  const addedCircles: CircleEntity2D[] = []
   let adjustedHoles = 0
   for (let i = 0; i < holes.length; i++) {
     const dx = pos[i].x - orig[i].x
     const dy = pos[i].y - orig[i].y
     if (Math.hypot(dx, dy) < 1e-4) continue
     adjustedHoles++
-    for (const eid of holes[i].entityIds) {
-      shiftByEntityId.set(eid, { x: dx, y: dy })
+    const h = holes[i]
+    if (!h.isCircleEntity) {
+      for (const eid of h.entityIds) removeIds.add(eid)
+      addedCircles.push({
+        id: allocEntityId(),
+        kind: 'circle',
+        cx: pos[i].x,
+        cy: pos[i].y,
+        r: h.suggestion ? h.suggestion.diameterMm / 2 : h.r,
+      })
+    } else {
+      for (const eid of h.entityIds) {
+        shiftByEntityId.set(eid, { x: dx, y: dy })
+      }
     }
   }
 
@@ -881,14 +1077,17 @@ export function alignHoleDistances(
     return { entities: cloneEntities(entities), adjustedHoles: 0 }
   }
 
-  const next: SectionEntity2D[] = entities.map((e) => {
-    const d = shiftByEntityId.get(e.id)
-    if (!d) return { ...e }
-    if (e.kind === 'line') {
-      return { ...e, x1: e.x1 + d.x, y1: e.y1 + d.y, x2: e.x2 + d.x, y2: e.y2 + d.y }
-    }
-    return { ...e, cx: e.cx + d.x, cy: e.cy + d.y }
-  })
+  const next: SectionEntity2D[] = entities
+    .filter((e) => !removeIds.has(e.id))
+    .map((e) => {
+      const d = shiftByEntityId.get(e.id)
+      if (!d) return { ...e }
+      if (e.kind === 'line') {
+        return { ...e, x1: e.x1 + d.x, y1: e.y1 + d.y, x2: e.x2 + d.x, y2: e.y2 + d.y }
+      }
+      return { ...e, cx: e.cx + d.x, cy: e.cy + d.y }
+    })
+  next.push(...addedCircles)
 
   return { entities: next, adjustedHoles }
 }
@@ -1085,90 +1284,104 @@ function pointToSegDist2D(px: number, py: number, x1: number, y1: number, x2: nu
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 }
 
+function insertSegmentIntoGrid(
+  grid: Map<string, number[]>,
+  cellSize: number,
+  segIdx: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  bboxLimit = 400,
+) {
+  const minGx = Math.floor(Math.min(x1, x2) / cellSize)
+  const maxGx = Math.floor(Math.max(x1, x2) / cellSize)
+  const minGy = Math.floor(Math.min(y1, y2) / cellSize)
+  const maxGy = Math.floor(Math.max(y1, y2) / cellSize)
+  if ((maxGx - minGx + 1) * (maxGy - minGy + 1) > bboxLimit) {
+    const len = Math.hypot(x2 - x1, y2 - y1)
+    const steps = Math.max(64, Math.ceil(len / (cellSize * 0.5)))
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps
+      const gx = Math.floor((x1 + (x2 - x1) * t) / cellSize)
+      const gy = Math.floor((y1 + (y2 - y1) * t) / cellSize)
+      const k = `${gx},${gy}`
+      const bucket = grid.get(k)
+      if (bucket) {
+        if (bucket[bucket.length - 1] !== segIdx) bucket.push(segIdx)
+      } else {
+        grid.set(k, [segIdx])
+      }
+    }
+    return
+  }
+  for (let gx = minGx; gx <= maxGx; gx++) {
+    for (let gy = minGy; gy <= maxGy; gy++) {
+      const k = `${gx},${gy}`
+      const bucket = grid.get(k)
+      if (bucket) bucket.push(segIdx)
+      else grid.set(k, [segIdx])
+    }
+  }
+}
+
 /**
- * 從原始未簡化 Section 建立 2D 空間索引（開啟細修畫布時建立一次，後續編輯即時複用）。
+ * 從 2D 基準實體集合（與畫布座標系 100% 一致）建立空間雜湊索引，供點到線段最短距離查詢。
  */
-export function buildRawSectionReference(sec: Section): RawSectionReference {
-  const cut = sec.cut
+export function buildBaselineReference(baselineEntities: readonly SectionEntity2D[]): RawSectionReference {
   const cellSize = 0.3
   const segGrid = new Map<string, number[]>()
   const segments: { x1: number; y1: number; x2: number; y2: number }[] = []
   const points: Vec2D[] = []
 
-  if (!cut || cut.offsets.length < 2) {
-    return { segments, points, cellSize, segGrid }
+  const addSeg = (x1: number, y1: number, x2: number, y2: number) => {
+    if (Math.hypot(x2 - x1, y2 - y1) <= EPS) return
+    const idx = segments.length
+    segments.push({ x1, y1, x2, y2 })
+    insertSegmentIntoGrid(segGrid, cellSize, idx, x1, y1, x2, y2)
+    points.push({ x: x1, y: y1 }, { x: x2, y: y2 })
   }
 
-  const pts = cut.points
-  const offsets = cut.offsets
-  const isHorizontal = Math.abs(sec.frame.normal[2]) > 0.99
-  const { origin, basisU, basisV } = sec.frame
-
-  const to2D = (idx: number): Vec2D => {
-    const x = pts[idx * 3]
-    const y = pts[idx * 3 + 1]
-    const z = pts[idx * 3 + 2]
-    if (isHorizontal) return { x, y }
-    const dx = x - origin[0]
-    const dy = y - origin[1]
-    const dz = z - origin[2]
-    return {
-      x: dx * basisU[0] + dy * basisU[1] + dz * basisU[2],
-      y: dx * basisV[0] + dy * basisV[1] + dz * basisV[2],
-    }
-  }
-
-  const insertSegToGrid = (segIdx: number, x1: number, y1: number, x2: number, y2: number) => {
-    const minGx = Math.floor(Math.min(x1, x2) / cellSize)
-    const maxGx = Math.floor(Math.max(x1, x2) / cellSize)
-    const minGy = Math.floor(Math.min(y1, y2) / cellSize)
-    const maxGy = Math.floor(Math.max(y1, y2) / cellSize)
-    // 防止異常超長線段塞爆網格
-    if ((maxGx - minGx + 1) * (maxGy - minGy + 1) > 400) {
-      const steps = 64
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps
-        const gx = Math.floor((x1 + (x2 - x1) * t) / cellSize)
-        const gy = Math.floor((y1 + (y2 - y1) * t) / cellSize)
-        const k = `${gx},${gy}`
-        const bucket = segGrid.get(k)
-        if (bucket) {
-          if (bucket[bucket.length - 1] !== segIdx) bucket.push(segIdx)
-        } else {
-          segGrid.set(k, [segIdx])
-        }
+  for (const e of baselineEntities) {
+    if (e.kind === 'line') {
+      addSeg(e.x1, e.y1, e.x2, e.y2)
+    } else if (e.kind === 'circle') {
+      const steps = Math.max(36, Math.min(180, Math.ceil((2 * Math.PI * e.r) / 0.5)))
+      for (let i = 0; i < steps; i++) {
+        const a0 = (i / steps) * Math.PI * 2
+        const a1 = ((i + 1) / steps) * Math.PI * 2
+        addSeg(
+          e.cx + e.r * Math.cos(a0),
+          e.cy + e.r * Math.sin(a0),
+          e.cx + e.r * Math.cos(a1),
+          e.cy + e.r * Math.sin(a1),
+        )
       }
-      return
-    }
-    for (let gx = minGx; gx <= maxGx; gx++) {
-      for (let gy = minGy; gy <= maxGy; gy++) {
-        const k = `${gx},${gy}`
-        const bucket = segGrid.get(k)
-        if (bucket) bucket.push(segIdx)
-        else segGrid.set(k, [segIdx])
-      }
-    }
-  }
-
-  for (let c = 0; c < offsets.length - 1; c++) {
-    const from = offsets[c]
-    const to = offsets[c + 1]
-    if (to - from < 2) continue
-    let prev = to2D(from)
-    points.push(prev)
-    for (let i = from + 1; i < to; i++) {
-      const cur = to2D(i)
-      if (Math.hypot(cur.x - prev.x, cur.y - prev.y) > EPS) {
-        const idx = segments.length
-        segments.push({ x1: prev.x, y1: prev.y, x2: cur.x, y2: cur.y })
-        insertSegToGrid(idx, prev.x, prev.y, cur.x, cur.y)
-        points.push(cur)
-        prev = cur
+    } else {
+      const sweep = arcSweep(e)
+      const arcLen = Math.abs(sweep) * e.r
+      const steps = Math.max(8, Math.min(120, Math.ceil(arcLen / 0.5)))
+      for (let i = 0; i < steps; i++) {
+        const a0 = e.startAngle + (sweep * i) / steps
+        const a1 = e.startAngle + (sweep * (i + 1)) / steps
+        addSeg(
+          e.cx + e.r * Math.cos(a0),
+          e.cy + e.r * Math.sin(a0),
+          e.cx + e.r * Math.cos(a1),
+          e.cy + e.r * Math.sin(a1),
+        )
       }
     }
   }
 
   return { segments, points, cellSize, segGrid }
+}
+
+/**
+ * 從原始未簡化 Section 建立 2D 空間索引（與 extractSection2D 採用相同三軸 2D 座標映射）。
+ */
+export function buildRawSectionReference(sec: Section): RawSectionReference {
+  return buildBaselineReference(extractSection2D(sec).entities)
 }
 
 /** 查詢 2D 點到原始未簡化剖面線段的最近距離（超過搜尋半徑 0.9 mm 即視為 > 0.9 mm 紅區） */
@@ -1242,19 +1455,7 @@ export function computeFittingDeviations(
   const curSegGrid = new Map<string, number[]>()
 
   const registerCurSeg = (flatIdx: number, s: DeviationSegment) => {
-    const minGx = Math.floor(Math.min(s.x1, s.x2) / segCellSize)
-    const maxGx = Math.floor(Math.max(s.x1, s.x2) / segCellSize)
-    const minGy = Math.floor(Math.min(s.y1, s.y2) / segCellSize)
-    const maxGy = Math.floor(Math.max(s.y1, s.y2) / segCellSize)
-    if ((maxGx - minGx + 1) * (maxGy - minGy + 1) > 120) return
-    for (let gx = minGx; gx <= maxGx; gx++) {
-      for (let gy = minGy; gy <= maxGy; gy++) {
-        const k = `${gx},${gy}`
-        const bucket = curSegGrid.get(k)
-        if (bucket) bucket.push(flatIdx)
-        else curSegGrid.set(k, [flatIdx])
-      }
-    }
+    insertSegmentIntoGrid(curSegGrid, segCellSize, flatIdx, s.x1, s.y1, s.x2, s.y2, 120)
   }
 
   for (const e of entities) {
@@ -1367,6 +1568,7 @@ export function computeFittingDeviations(
   for (const vis of byEntityId.values()) {
     let entMax = 0
     for (const s of vis.segments) {
+      if (s.errMm < 1e-9) s.errMm = 0
       if (s.errMm > entMax) entMax = s.errMm
       if (s.errMm > maxErrMm) maxErrMm = s.errMm
       sumErr += s.errMm

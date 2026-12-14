@@ -3,10 +3,12 @@
 // Shared by the 3D and 2D workspaces — the row knows nothing about how its
 // element was measured, only what to read and which keys to offer.
 
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { Icon, type IconName } from './icons'
 import { RowTools } from './RowTools'
 import { useContextMenu } from './ContextMenu'
+import { localizeMeasureName } from './measureZhTw'
+import { useT } from '../i18n'
 
 export function ElementRow({
   name,
@@ -25,6 +27,7 @@ export function ElementRow({
   onEdit,
   onToggleVisible,
   onDelete,
+  onPick,
   eyeKey,
   onHover,
   menu = true,
@@ -61,6 +64,8 @@ export function ElementRow({
   onEdit: () => void
   onToggleVisible: () => void
   onDelete: () => void
+  /** Optional single-click pick handler (e.g. selecting a feature for smart dimension or quick select). */
+  onPick?: (e: MouseEvent) => void
   /** A key of the caller's own in the eye's place — see RowTools. */
   eyeKey?: ReactNode
   /** The pointer onto the row (true) and off it (false) — the list's
@@ -69,10 +74,12 @@ export function ElementRow({
   /** False for a row whose list has a right-click menu of its own. */
   menu?: boolean
 }) {
+  const { t } = useT()
   // A double click on the row opens it too, as a feature row in a CAD
   // tree does — with the same standing down as the ✎ key.
+  const displayName = localizeMeasureName(name)
   const canEdit = !editorOpen && !editDisabled
-  const ctx = useContextMenu(name, () => [
+  const ctx = useContextMenu(displayName, () => [
     { label: 'Edit', disabled: !canEdit, onSelect: onEdit },
     { label: visible ? 'Hide in viewport' : 'Show in viewport', onSelect: onToggleVisible },
     { label: 'Delete', danger: true, rule: true, onSelect: onDelete },
@@ -84,6 +91,15 @@ export function ElementRow({
       data-test={testId}
       data-rolled={muted ? 'true' : undefined}
       title={title}
+      style={onPick ? { cursor: 'pointer' } : undefined}
+      onClick={
+        onPick
+          ? (e) => {
+              if ((e.target as HTMLElement).closest('button')) return
+              onPick(e)
+            }
+          : undefined
+      }
       onDoubleClick={canEdit ? onEdit : undefined}
       onContextMenu={menu ? ctx.onContextMenu : undefined}
       onPointerEnter={onHover ? () => onHover(true) : undefined}
@@ -96,17 +112,17 @@ export function ElementRow({
       ) : (
         <span className="dot" style={{ background: color }} />
       )}
-      <span className="name">{name}</span>
+      <span className="name">{displayName}</span>
       {reading}
       <RowTools
-        name={name}
+        name={displayName}
         visible={visible}
         editTestId="edit-element"
         editDisabled={editorOpen || Boolean(editDisabled)}
         editTitle={
           editorOpen
             ? 'Finish what is open first'
-            : `Edit ${name} — change what it is measured on or built from`
+            : t('ui.elementRow.editTitle', { name: displayName })
         }
         onEdit={onEdit}
         onToggleVisible={onToggleVisible}

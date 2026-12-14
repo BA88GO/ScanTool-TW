@@ -334,3 +334,48 @@
 | **自動對齊（Auto-align）** | `align.auto`（自動對齊並套用）<br>`align.symmetry`（對稱面對齊）<br>`align.datum`（3-2-1 基準對齊）<br>`align.clear`（重置對齊） | `src/commands/core/align.ts` | Session 方法：`src/app/partAlignment.ts`（掛載於 `session.alignment`）<br>- `proposeAutoAlign({ level })`（預覽自動對齊）<br>- `applyAlignment(m)`（確認套用）<br>- `proposeSymmetry()`（預覽對稱面對齊）<br>- `resetAlignment()`（重置回原始座標）<br>UI 綁定：`src/App.tsx` 傳入 `Panel` 的 `onAutoAlign` / `onApplyAlignment` / `onResetAlignment` | `align.auto` 會自動計算並套用對齊（支援 `{ level?: 'settled' \| 'largest' }`）；若精靈面板希望使用者先看預覽再按確認，可改呼 `session.alignment.proposeAutoAlign()`。 |
 | **剖面（Section Cut）** | `section.cut`（建立平面剖面或投影剖面並載入至 2D 工作區）<br>`section.get` / `section.render` | `src/commands/core/section.ts` | Store 與 App 處理函式：<br>- `src/App.tsx`：`handleStartSection()`、`handleConfirmSection()`、`handleEditSection(id)`、`handleDeleteSection(id)`<br>- `src/state/store.ts`：`startSection`、`setSectionDraftRef`、`setSectionDraftOffset`、`commitSection`<br>- 2D 切換：`useFlat.getState().setSubject({ kind: 'section', id })` | `section.cut` 參數：`{ across: 'XY' \| 'YZ' \| 'XZ' \| elementRef \| { axis, angleDeg }, offset?: number, kind?: 'cut' \| 'shadow', name?: string }`。<br>建立後會自動設為 2D Measure 的檢視對象。 |
 | **匯出（Export）** | `export.stl`（掃描件 STL / 3MF）<br>`export.step`（量測元素與剖面 STEP）<br>`export.cloud`（點雲 PLY / XYZ）<br>`export.dxf` / `export.svg` / `export.csv`（2D 剖面圖紙與報表）<br>`mesh.export`（降面或編輯後網格 STL / 3MF） | 核心：`src/commands/core/files.ts`<br>網格外掛：`plugins/mesh-tools/app/meshCommands.ts` | 前端直接觸發下載函式：<br>- `src/app/exports.ts`：`exportElementsStep()`、`exportScanMesh(sceneRef, format)`、`exportScanPointCloud(sceneRef, format)`、`saveBuilt(file)`<br>- `src/App.tsx`：`handleExportStep`、`handleExportMesh`、`handleExportCloud`、`handleFlatExportDxf`、`handleFlatExportSvg`、`handleFlatExportCsv`<br>- 外掛內部：`plugins/mesh-tools/app/exportReduced.ts`（`exportReducedMesh`）、`exportEdited.ts`（`exportEditedMesh`） | 透過 `runCommand` 呼叫匯出指令時會回傳 `{ file: { name, mimeType, bytes }, status }`，前端可再交由 `saveBuilt`（`src/app/exports.ts`）觸發瀏覽器下載；核心匯出亦可直接呼叫 `src/app/exports.ts` 的 `export*` 函式。 |
+
+
+---
+
+## 互動式視角旋轉方塊（ViewCube）異動檔案清單
+
+| 檔案路徑 | 異動類型 | 說明 |
+| :--- | :--- | :--- |
+| `src/ui/ViewCube.tsx` | 新增 | 仿 Shapr3D 右上角互動式 3D ViewCube 元件（獨立透明 2D Canvas `112 × 112 px`，不佔用額外 WebGL Context，亦不干擾「儲存快照 PNG」輸出；零 Emoji）：<br>1. 嚴格對應 Z-up 座標系，六面以繁體中文 3D 投影標示：`頂`（+Z）、`底`（-Z）、`前`（-Y）、`後`（+Y）、`左`（-X）、`右`（+X），帶微倒角質感與方向光影，左下角附帶實心 `X`（紅）、`Y`（綠）、`Z`（藍）三軸與字母標示，並支援深色／淺色雙主題配色。<br>2. 訂閱 `SceneManager.onCameraUpdate` 達成主視口旋轉零延遲同步；於 ViewCube 上按住左鍵拖曳時即時呼叫 `SceneManager.orbitByDelta` 連動旋轉主視口。<br>3. 支援 **6 個面**、**12 條邊** 與 **8 個角** 滑鼠懸停高亮（Hover highlight），點擊時呼叫 `SceneManager.animateViewTo(..., 250)` 以 250ms 平滑補間轉至對應視角並保持原 target 與視距。<br>4. 對齊任一正視圖時，點擊目前朝向的面或右上角 90° 順時針旋轉小箭頭按鈕即可順時針旋轉 90°。 |
+| `src/viewer/SceneManager.ts` | 修改 | 隱藏原本右下角重複的靜態 XYZ 座標軸（將 `--gizmo-size` 設為 `0px` 並停用舊座標軸點擊），於 `drawGizmo` 改為觸發 `onCameraUpdate(this.camera.quaternion)`；新增 `animateViewTo`、`orbitByDelta` 與 `getCameraOrientation` 供 ViewCube 雙向聯動。 |
+| `src/ui/Viewer.tsx` | 修改 | 於 `.viewport` 內掛載 `<ViewCube scene={sceneInstance} />`（前處理精靈與精密量測共用），保留原右下角「透視／正交」與「置中縮放」按鈕。 |
+| `src/styles.css` | 修改 | 新增 `.viewcube-wrap`、`.viewcube-canvas`、`.viewcube-roll-btn` 雙主題樣式（無 Emoji），並將 `.viewport > .viewfit` 的 `bottom` 調整為 `14px` 緊貼右下角。 |
+| `DEV_SPEC.md` | 修改 | 補齊互動式視角旋轉方塊（ViewCube）異動檔案清單。 |
+
+---
+
+## 步驟 1「多邊形裁切」異動檔案清單
+
+| 檔案路徑 | 異動類型 | 說明 |
+| :--- | :--- | :--- |
+| `src/wizard/meshPolygonCrop.ts` | 新增 | 純前端多邊形裁切幾何演算法（零依賴 `src/core/`、Worker 與 DOM）：<br>1. `selectFacesInScreenPolygon`：以 Three.js 相機矩陣（`projectionMatrix * matrixWorldInverse`）與 `partGroup.matrixWorld` 將各三角形重心投影至螢幕 2D 座標，透過射線法（`pointInPolygon2D`）判定是否落於 2D 多邊形內；支援「刪除框內 / 僅保留框內」與「穿透選取 / 僅正面法線朝向相機」過濾。<br>2. `runPolygonCrop`：刪除目標三角形後沿用 `meshHoleRepair.ts` 頂點焊接與非流形清理，開啟「自動清除懸浮碎渣」時以邊連通分量移除獨立且面數 `< max(50, 主體 1%)` 之孤立碎塊；點擊「切除並自動封口」時僅針對本次裁切新產生的開放邊界迴路呼叫既有補洞與平滑過渡函式自動封閉切口。 |
+| `src/wizard/meshHoleRepair.ts` | 修改 | 匯出內部焊接、清理、邊界追蹤、補洞平滑與打包工具函式（`weldSourceMesh`、`cleanMeshAfterDeletion`、`traceBoundaryLoops`、`triangulateHoleAndFair`、`packRepairedMesh`）供 `meshPolygonCrop.ts` 共用。 |
+| `src/wizard/PolygonCropOverlay.tsx` | 新增 | 3D 畫布上方透明 2D SVG 多邊形繪製覆蓋層（`pointer-events: none`，零衝突滑鼠設計）：左鍵依序放點繪製亮青實線與白色虛線游標預覽、靠近起點 `< 12 px` 高亮起點圓圈點擊閉合、雙擊或 `Enter` 封閉、`Backspace` 退回一點、`Esc` 清除；`Shift + 左鍵拖曳`、右鍵平移與滾輪縮放透傳底層 3D 相機（繪圖中途調整視角自動清空未完成 2D 草稿線）。 |
+| `src/wizard/holeRepairStore.ts`、`src/wizard/holeRepairLayer.ts`、`src/wizard/HoleRepairSync.tsx` | 修改 | 擴充 `HoleRepairMode` 加入 `'crop'`，新增裁切方向、穿透選取、自動清孤島與預覽面數狀態；於 `HoleRepairLayer` 建立獨立紅色半透明高亮覆蓋網格（`cropSelectionMesh`）即時標示即將切除的三角形，並於切換分頁、折疊面板或切至精密量測時完整卸載覆蓋層、鍵盤監聽與高亮網格。 |
+| `src/wizard/WizardStepBar.tsx` | 修改 | 新增多邊形裁切頂部鍵帽提示列（`Shift` / `Enter` / `Backspace` / `Esc` 高對比鍵帽）。 |
+| `src/ui/NoviceWizard.tsx`、`src/styles.css` | 修改 | 步驟 1「智慧破洞修補」分頁列擴充為 `2×2` 網格 4 頁（`自動補洞`｜`多邊形裁切`｜`抹除重鋪`｜`局部平滑`），新增「多邊形裁切」控制面板（裁切方向、穿透選取、自動清除懸浮碎渣、預計切除面數、`切除並自動封口`、`僅切除（不補洞）`、`重畫選區`）並沿用「還原修補前模型」快照機制。 |
+| `DEV_SPEC.md` | 修改 | 補齊步驟 1「多邊形裁切」演算法與 UI 異動紀錄。 |
+
+---
+
+## 前處理精靈「左右拖曳分割線對比（Split-View Comparison）」異動檔案清單
+
+| 檔案路徑 | 異動類型 | 說明 |
+| :--- | :--- | :--- |
+| `src/viewer/orthoNav.ts` | 修改 | 新增 `setLocked(locked: boolean)` 介面，拖曳分割握把時暫停 3D 畫布之旋轉、平移、滾輪縮放與觸控手勢並清除進行中手勢，放開後立即恢復。 |
+| `src/viewer/orthoViewport.ts` | 修改 | 於 `OrthoViewportOptions` 擴充選用 `onRender` 自訂渲染回呼（涵蓋 `frame()`、`renderNow()` 與 `capture()`），供 `SceneManager` 接管雙視口 Scissor Split 渲染。 |
+| `src/viewer/SceneManager.ts` | 修改 | 1. 新增唯讀輕量幾何快照 `originalSnapshotMesh`（預設 `visible = false`、覆寫 `raycast = () => {}` 不參與點選、克隆 `position / normal / index / wireSlot` 並跟隨主題材質、透明度、線框、背面著色與剖切面）：載入外部新掃描時自動擷取，步驟 1 內部替換（降面、補洞、裁切、平滑、還原）透過 `setPreserveOriginalSnapshotNextCommit(true)` 保留原圖快照，步驟 2 透過 `applyTransform(m)` 同步左乘剛體矩陣確保 100% 重疊對齊。<br>2. 新增 `setSplitCompare(enabled, ratio)`、`setSplitCompareDragging(dragging)` 與 `renderSplitCompare`：同一幀共用相機透過 `renderer.setScissorTest(true)` / `renderer.setScissor(...)` 繪製左側 `originalSnapshotMesh` 與右側處理結果網格（含局部平滑即時預覽與步驟 3 3D 局部貼合實體），結束時於 `finally` 完整復原可見度與 Scissor 狀態。 |
+| `src/wizard/patchBrushLayer.ts` | 修改 | 標記步驟 3 世界座標 3D 貼合實體預覽群組 `previewGroup.userData.splitCompareRightOnly = true`，於分割對比模式僅在右側「處理結果」顯示。 |
+| `src/wizard/splitCompareStore.ts` | 新增 | 獨立前端 Zustand Store（`useWizardSplitCompare`），管理分割對比開關、分隔線比例（預設 `50%`，限制 `5% ～ 95%`）、拖曳狀態與目前精靈步驟同步。 |
+| `src/wizard/SplitCompareOverlay.tsx` | 新增 | 3D 視口互動分割線覆蓋層（深／淺雙主題、零 Emoji）：繪製垂直細分隔線與中央圓形左右雙箭頭拖曳握把（`pointer capture` 拖曳防衝突、鍵盤左右鍵微調、雙擊回復 `50%`），並於左上角顯示半透明「原始掃描」（自動避開左側精靈卡片）與右上角顯示「處理結果」（自動避開右上角 ViewCube），離開精靈或切離步驟 1 / 步驟 3 局部貼合塊時自動關閉。 |
+| `src/ui/ViewBar.tsx` | 修改 | 於前處理精靈步驟 1（瘦身修補）與步驟 3（3D 局部貼合塊）時，在 3D 視口底部工具列新增「`分割對比`」切換按鈕（使用既有 `splitView` 線條圖示，零 Emoji）。 |
+| `src/ui/NoviceWizard.tsx` | 修改 | 同步 `activeStep` 至 `useWizardSplitCompare`，並於切換步驟或離開精靈時自動重設並關閉分割對比模式。 |
+| `src/App.tsx` | 修改 | 於 `.viewslot` 掛載 `<SplitCompareOverlay sceneRef={sceneRef} />`，並於 `onReplaceScan` 包裹 `scene.setPreserveOriginalSnapshotNextCommit(true)` 保護原始掃描快照。 |
+| `src/styles.css` | 修改 | 新增分割對比按鈕高亮態、垂直細分隔線、圓形雙箭頭握把與左上／右上半透明標籤之深／淺雙主題工業風樣式（零 Emoji）。 |
+| `DEV_SPEC.md` | 修改 | 補齊左右拖曳分割線對比（Split-View Comparison）異動檔案清單。 |

@@ -5,6 +5,7 @@
 import * as THREE from 'three'
 import { INTERSECTED, NOT_INTERSECTED } from 'three-mesh-bvh'
 import type { BuiltFile } from '../app/exports'
+import { t } from '../i18n'
 import type { SceneLayer, SceneLayerHost } from '../viewer/sceneLayers'
 import type { SceneManager } from '../viewer/SceneManager'
 import type { ViewTheme } from '../viewer/viewThemes'
@@ -16,6 +17,7 @@ import {
   magicWandSelect,
 } from './meshSelectionUtils'
 import {
+  analyzePatchNurbsShape,
   buildBinaryStl,
   extractNurbsGridPatch,
   extractWatertightPatch,
@@ -29,30 +31,18 @@ import {
   type PatchLayerController,
 } from './patchStore'
 
-/** Shapr3D 幾何藍（選區高亮）與橘色（橡皮擦／實體預覽） */
+/** Shapr3D 幾何藍（選區高亮）與 3D 球體游標／實體預覽色票 */
 const SELECTION_COLOR_LIGHT = 0x1e6bff
 const SELECTION_COLOR_DARK = 0x2e7bff
-const WAND_RING_COLOR = 0x7c3aed
-const ERASE_RING_COLOR = 0xea580c
+const PAINT_CURSOR_COLOR = 0xf97316
+const ERASE_CURSOR_COLOR = 0xef4444
+const WAND_CURSOR_COLOR = 0x7c3aed
+const BRUSH_SPHERE_OPACITY = 0.18
 const PREVIEW_SOLID_COLOR = 0xea580c
 const PREVIEW_EDGE_LIGHT = 0x7c2d12
 const PREVIEW_EDGE_DARK = 0xfdba74
 /** 筆刷法線夾角過濾門檻：夾角 < 75°（cos 75° ≈ 0.2588，取 0.25），防止球形筆刷穿透薄壁抓到背面或側面倒扣 */
 const BRUSH_NORMAL_MIN_DOT = 0.25
-
-/** 建立單位半徑 3D 筆刷指示環（位於 XY 平面） */
-function buildRingGeometry(segments = 48): THREE.BufferGeometry {
-  const pts = new Float32Array(segments * 3)
-  for (let i = 0; i < segments; i++) {
-    const a = (i / segments) * Math.PI * 2
-    pts[i * 3] = Math.cos(a)
-    pts[i * 3 + 1] = Math.sin(a)
-    pts[i * 3 + 2] = 0
-  }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3))
-  return geo
-}
 
 export class PatchBrushLayer implements SceneLayer, PatchLayerController {
   /** 優先於一般元素與座標平面拾取，但低於視角角標 gizmo */
@@ -81,9 +71,11 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
   private selectionMaterial: THREE.MeshStandardMaterial
   private selectionMesh: THREE.Mesh
 
-  // 3D 表面筆刷游標環（掛載於 partGroup）
-  private ringMaterial: THREE.LineBasicMaterial
-  private brushRing: THREE.LineLoop
+  // 3D 半透明球體筆刷游標 ＋ 實心中心落點（掛載於 partGroup）
+  private brushCursorSphereMaterial: THREE.MeshBasicMaterial
+  private brushCursorSphere: THREE.Mesh
+  private brushCursorDotMaterial: THREE.MeshBasicMaterial
+  private brushCursorDot: THREE.Mesh
 
   // 水密實體 3D 預覽群組（掛載於世界座標 scene，與匯出 STL 座標 1:1 驗證一致）
   private previewGroup = new THREE.Group()
@@ -99,8 +91,6 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
   private readonly scratchNear = new THREE.Vector3()
   private readonly scratchEdge1 = new THREE.Vector3()
   private readonly scratchEdge2 = new THREE.Vector3()
-  private readonly scratchZAxis = new THREE.Vector3(0, 0, 1)
-  private readonly scratchQuat = new THREE.Quaternion()
   private readonly scratchMat = new THREE.Matrix4()
 
   constructor(scene: SceneManager, host: SceneLayerHost) {
@@ -138,17 +128,35 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.selectionMesh.frustumCulled = false
     this.selectionGroup.add(this.selectionMesh)
 
-    this.ringMaterial = new THREE.LineBasicMaterial({
-      color: blue,
+    this.brushCursorSphereMaterial = new THREE.MeshBasicMaterial({
+      color: PAINT_CURSOR_COLOR,
       transparent: true,
-      opacity: 0.92,
-      depthTest: false,
+      opacity: BRUSH_SPHERE_OPACITY,
+      depthWrite: false,
+      side: THREE.FrontSide,
     })
-    this.brushRing = new THREE.LineLoop(buildRingGeometry(48), this.ringMaterial)
-    this.brushRing.visible = false
-    this.brushRing.renderOrder = 15
-    this.brushRing.frustumCulled = false
-    this.selectionGroup.add(this.brushRing)
+    this.brushCursorSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 32, 24),
+      this.brushCursorSphereMaterial,
+    )
+    this.brushCursorSphere.visible = false
+    this.brushCursorSphere.renderOrder = 15
+    this.brushCursorSphere.frustumCulled = false
+    this.selectionGroup.add(this.brushCursorSphere)
+
+    this.brushCursorDotMaterial = new THREE.MeshBasicMaterial({
+      color: PAINT_CURSOR_COLOR,
+      depthTest: false,
+      depthWrite: false,
+    })
+    this.brushCursorDot = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 16, 12),
+      this.brushCursorDotMaterial,
+    )
+    this.brushCursorDot.visible = false
+    this.brushCursorDot.renderOrder = 17
+    this.brushCursorDot.frustumCulled = false
+    this.selectionGroup.add(this.brushCursorDot)
 
     this.previewSolidMaterial = new THREE.MeshStandardMaterial({
       color: PREVIEW_SOLID_COLOR,
@@ -169,6 +177,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
 
     this.selectionGroup.visible = false
     this.previewGroup.visible = false
+    this.previewGroup.userData.splitCompareRightOnly = true
     this.host.partGroup.add(this.selectionGroup)
     this.host.scene.add(this.previewGroup)
 
@@ -205,12 +214,12 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
 
     if (!nextActive) {
       this.endStroke()
-      this.brushRing.visible = false
+      this.hideBrushCursor()
       if (prevActive) this.host.setCursor('')
     }
 
     this.syncDragClaim(nextActive)
-    this.updateRingColor()
+    this.updateCursorColor()
     this.host.invalidate()
   }
 
@@ -221,12 +230,15 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.host.claimDrag(on, true)
   }
 
-  private updateRingColor(): void {
-    const dark = this.isDarkTheme(this.host.theme())
-    const blue = dark ? SELECTION_COLOR_DARK : SELECTION_COLOR_LIGHT
+  private updateCursorColor(): void {
     const color =
-      this.tool === 'erase' ? ERASE_RING_COLOR : this.tool === 'wand' ? WAND_RING_COLOR : blue
-    this.ringMaterial.color.setHex(color)
+      this.tool === 'erase'
+        ? ERASE_CURSOR_COLOR
+        : this.tool === 'wand'
+          ? WAND_CURSOR_COLOR
+          : PAINT_CURSOR_COLOR
+    this.brushCursorSphereMaterial.color.setHex(color)
+    this.brushCursorDotMaterial.color.setHex(color)
   }
 
   // ---- SceneLayer 事件 -------------------------------------------------------
@@ -265,8 +277,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
 
   hover = (at: { x: number; y: number } | null, covered: boolean): boolean => {
     if (!this.active || covered || !at || !this.host.hasScan()) {
-      if (this.brushRing.visible) {
-        this.brushRing.visible = false
+      if (this.hideBrushCursor()) {
         this.host.invalidate()
       }
       if (this.active) this.host.setCursor('')
@@ -275,15 +286,14 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
 
     const hit = this.host.pickScan(at.x, at.y)
     if (!hit) {
-      if (this.brushRing.visible) {
-        this.brushRing.visible = false
+      if (this.hideBrushCursor()) {
         this.host.invalidate()
       }
       this.host.setCursor('crosshair')
       return false
     }
 
-    this.placeBrushRing(hit.point, hit.normal)
+    this.placeBrushCursor(hit.point)
     this.host.setCursor('crosshair')
     this.host.invalidate()
     return true
@@ -295,7 +305,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.selectionMaterial.color.setHex(blue)
     this.selectionMaterial.emissive.setHex(blue)
     this.previewEdgeMaterial.color.setHex(dark ? PREVIEW_EDGE_DARK : PREVIEW_EDGE_LIGHT)
-    this.updateRingColor()
+    this.updateCursorColor()
     this.host.invalidate()
   }
 
@@ -305,6 +315,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.rebuildSelectionOverlay()
     this.disposePreviewObjects()
     useWizardPatch.getState().setPreviewResult(null, false)
+    this.refreshNurbsDiagnostics()
     this.host.invalidate()
   }
 
@@ -323,8 +334,10 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.host.scene.remove(this.previewGroup)
     this.selectionGeometry.dispose()
     this.selectionMaterial.dispose()
-    this.brushRing.geometry.dispose()
-    this.ringMaterial.dispose()
+    this.brushCursorSphere.geometry.dispose()
+    this.brushCursorSphereMaterial.dispose()
+    this.brushCursorDot.geometry.dispose()
+    this.brushCursorDotMaterial.dispose()
     this.disposePreviewObjects()
     this.previewSolidMaterial.dispose()
     this.previewEdgeMaterial.dispose()
@@ -368,29 +381,35 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     document.removeEventListener('pointermove', this.onDocMove)
     document.removeEventListener('pointerup', this.onDocUp)
     document.removeEventListener('pointercancel', this.onDocUp)
+    this.refreshNurbsDiagnostics()
   }
 
-  private placeBrushRing(point: readonly [number, number, number], normal: readonly [number, number, number]): void {
-    this.scratchNormal.set(normal[0], normal[1], normal[2])
-    if (this.scratchNormal.lengthSq() < 1e-12) {
-      this.scratchNormal.set(0, 0, 1)
-    } else {
-      this.scratchNormal.normalize()
+  private hideBrushCursor(): boolean {
+    let changed = false
+    if (this.brushCursorSphere.visible) {
+      this.brushCursorSphere.visible = false
+      changed = true
     }
-    this.scratchQuat.setFromUnitVectors(this.scratchZAxis, this.scratchNormal)
+    if (this.brushCursorDot.visible) {
+      this.brushCursorDot.visible = false
+      changed = true
+    }
+    return changed
+  }
+
+  private placeBrushCursor(point: readonly [number, number, number]): void {
     const displayRadius =
       this.tool === 'wand'
         ? Math.max(0.8, this.host.worldPerPixel() * 10)
         : this.radiusMm
-    const lift = Math.max(displayRadius * 0.012, 0.05)
-    this.brushRing.position.set(
-      point[0] + this.scratchNormal.x * lift,
-      point[1] + this.scratchNormal.y * lift,
-      point[2] + this.scratchNormal.z * lift,
-    )
-    this.brushRing.quaternion.copy(this.scratchQuat)
-    this.brushRing.scale.setScalar(displayRadius)
-    this.brushRing.visible = true
+    this.brushCursorSphere.position.set(point[0], point[1], point[2])
+    this.brushCursorSphere.scale.setScalar(displayRadius)
+    this.brushCursorSphere.visible = true
+
+    const dotRadius = Math.max(0.2, Math.min(displayRadius * 0.12, this.host.worldPerPixel() * 4.5))
+    this.brushCursorDot.position.set(point[0], point[1], point[2])
+    this.brushCursorDot.scale.setScalar(dotRadius)
+    this.brushCursorDot.visible = true
   }
 
   /** 魔棒依夾角連續面選取（左鍵加入選區；Alt + 左鍵從選區減去該連續面） */
@@ -398,7 +417,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     const hit = this.host.pickScan(clientX, clientY)
     if (!hit) return
 
-    this.placeBrushRing(hit.point, hit.normal)
+    this.placeBrushCursor(hit.point)
 
     const scanMesh = this.scene.scanMesh()
     if (!scanMesh) return
@@ -426,6 +445,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
         this.hidePreview()
       }
       useWizardPatch.getState().setSelectedCount(this.selectedFaces.size)
+      this.refreshNurbsDiagnostics()
     }
     this.host.invalidate()
   }
@@ -434,7 +454,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     const hit = this.host.pickScan(clientX, clientY)
     if (!hit) return
 
-    this.placeBrushRing(hit.point, hit.normal)
+    this.placeBrushCursor(hit.point)
 
     const scanMesh = this.scene.scanMesh()
     const scanGeo = this.scene.scanGeometry()
@@ -597,6 +617,23 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.selectionMesh.visible = ptr > 0
   }
 
+  /** 重新計算選區有效覆蓋率與陡峭折邊比例，供 NURBS 防呆警告卡片使用 */
+  private refreshNurbsDiagnostics(): void {
+    const scanMesh = this.scene.scanMesh()
+    if (!scanMesh || this.selectedFaces.size === 0) {
+      useWizardPatch.getState().setNurbsDiagnostics(null)
+      return
+    }
+    this.host.partGroup.updateMatrixWorld(true)
+    this.scratchMat.copy(this.host.partGroup.matrixWorld)
+    const diag = analyzePatchNurbsShape(
+      { positions: scanMesh.positions, indices: scanMesh.indices },
+      this.selectedFaces,
+      this.scratchMat.elements,
+    )
+    useWizardPatch.getState().setNurbsDiagnostics(diag)
+  }
+
   // ---- PatchLayerController 介面實作 -----------------------------------------
 
   clearSelection(): void {
@@ -605,6 +642,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     this.selectionGeometry.setDrawRange(0, 0)
     this.disposePreviewObjects()
     useWizardPatch.getState().setSelectedCount(0)
+    useWizardPatch.getState().setNurbsDiagnostics(null)
     useWizardPatch.getState().setPreviewResult(null, false)
     this.host.invalidate()
   }
@@ -622,7 +660,7 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
   private computeSolid(): PatchSolidResult {
     const scanMesh = this.scene.scanMesh()
     if (!scanMesh) {
-      throw new Error('尚未載入 3D 掃描模型。')
+      throw new Error(t('wiz.err.noScanLoaded'))
     }
     this.host.partGroup.updateMatrixWorld(true)
     this.scratchMat.copy(this.host.partGroup.matrixWorld)
@@ -689,14 +727,20 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
       name,
       mimeType: 'application/octet-stream',
       bytes,
-      status: `已匯出貼合塊 STL：${name}（共 ${result.totalTriangles.toLocaleString('en-US')} 面，${result.singleClosedManifold ? '單一封閉流形／水密檢查通過' : '非單一封閉流形警告'}）。`,
+      status: t('wiz.patch.exportStlStatus', {
+        name,
+        tris: result.totalTriangles.toLocaleString('en-US'),
+        manifold: result.singleClosedManifold
+          ? t('wiz.patch.manifoldPass')
+          : t('wiz.patch.manifoldWarn'),
+      }),
     }
   }
 
   exportNurbsIges(stem: string): BuiltFile {
     const scanMesh = this.scene.scanMesh()
     if (!scanMesh) {
-      throw new Error('尚未載入 3D 掃描模型。')
+      throw new Error(t('wiz.err.noScanLoaded'))
     }
     this.host.partGroup.updateMatrixWorld(true)
     this.scratchMat.copy(this.host.partGroup.matrixWorld)
@@ -715,14 +759,28 @@ export class PatchBrushLayer implements SceneLayer, PatchLayerController {
     const safeStem = stem.trim() !== '' ? stem.trim() : 'scan'
     const name = `${safeStem}_surface.igs`
     const igesRes = buildNurbsSurfaceIges(
-      { nu: grid.nu, nv: grid.nv, points: grid.points },
+      {
+        nu: grid.nu,
+        nv: grid.nv,
+        points: grid.points,
+        heightClamp: {
+          origin: grid.frame.origin,
+          normal: grid.frame.normal,
+          minH: grid.frame.minHeight - 2.0,
+          maxH: grid.frame.maxHeight + 2.0,
+        },
+      },
       name,
     )
     return {
       name,
       mimeType: 'model/iges',
       bytes: new TextEncoder().encode(igesRes.iges),
-      status: `已匯出 NURBS 貼合曲面 IGES：${name}（${igesRes.nu} × ${igesRes.nv} 雙三次控制點，Entity 128）。`,
+      status: t('wiz.patch.exportIgesStatus', {
+        name,
+        nu: igesRes.nu,
+        nv: igesRes.nv,
+      }),
     }
   }
 

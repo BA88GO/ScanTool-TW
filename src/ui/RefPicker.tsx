@@ -8,6 +8,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useOpenUp } from './useOpenUp'
+import { localizeMeasureName } from './measureZhTw'
+import { useT } from '../i18n'
 
 export interface PickerOption {
   key: string
@@ -35,6 +37,7 @@ export function RefPicker({
    *  the list closed. */
   onHover?: (key: string | null) => void
 }) {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const root = useRef<HTMLDivElement>(null)
@@ -92,7 +95,9 @@ export function RefPicker({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className={chosen ? undefined : 'placeholder'}>{chosen?.label ?? placeholder}</span>
+        <span className={chosen ? undefined : 'placeholder'}>
+          {chosen ? localizeMeasureName(chosen.label) : placeholder}
+        </span>
         <i>▾</i>
       </button>
       {open && (
@@ -110,7 +115,7 @@ export function RefPicker({
         >
           {groups.map((g) => (
             <div key={g} className="pickgroup">
-              {g && <div className="pickgroup-label">{g}</div>}
+              {g && <div className="pickgroup-label">{localizeMeasureName(g)}</div>}
               {options
                 .filter((o) => (o.group ?? '') === g)
                 .map((o) => {
@@ -128,13 +133,13 @@ export function RefPicker({
                       }}
                       onClick={() => choose(o.key)}
                     >
-                      {o.label}
+                      {localizeMeasureName(o.label)}
                     </div>
                   )
                 })}
             </div>
           ))}
-          {options.length === 0 && <div className="pickoption empty">Nothing to choose from</div>}
+          {options.length === 0 && <div className="pickoption empty">{t('ui.refPicker.empty')}</div>}
         </div>
       )}
     </div>

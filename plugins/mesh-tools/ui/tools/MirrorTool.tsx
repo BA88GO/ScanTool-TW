@@ -5,6 +5,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { isWorldAxis, SECTION_REF_KINDS, type SectionRef } from '../../../../src/core/section/frame'
 import { useStore } from '../../../../src/state/store'
+import { useT } from '../../../../src/i18n'
 import { InfoDot } from '../../../../src/ui/InfoDot'
 import { NumberField } from '../../../../src/ui/NumberField'
 import { providersFor } from '../../../../src/ui/RefSelect'
@@ -12,12 +13,13 @@ import { PlaneRefOptions } from '../../../../src/ui/SectionEditor'
 import { cutPlaneOf } from '../../core/cutPlane'
 import { useMeshTools, type MirrorMode } from '../../state/meshStore'
 
-const MODES: { id: MirrorMode; label: string; title: string }[] = [
-  { id: 'whole', label: '整個零件', title: '沿平面鏡像整個零件（例如左右件互換）' },
-  { id: 'symmetric', label: '對稱合成', title: '保留單側並鏡像至另一側，產生完全對稱零件' },
+const MODES: { id: MirrorMode; labelKey: string; titleKey: string }[] = [
+  { id: 'whole', labelKey: 'mesh.mirror.modeWhole', titleKey: 'mesh.mirror.modeWholeTitle' },
+  { id: 'symmetric', labelKey: 'mesh.mirror.modeSymmetric', titleKey: 'mesh.mirror.modeSymmetricTitle' },
 ]
 
 export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: boolean; onMirror: () => void }) {
+  const { t } = useT()
   // Only what the panel reads: the whole store would render it again on
   // every write to it, the mirror preview's while its offset is dragged.
   const m = useMeshTools(
@@ -46,17 +48,22 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
   return (
     <div className="group" data-test="mirror-tool">
       <div className="sec-head">
-        鏡像翻轉
-        <InfoDot title="鏡像翻轉掃描件">
+        {t('mesh.mirror.title')}
+        <InfoDot title={t('mesh.mirror.infoTitle')}>
           <p>
-            <b>整個零件</b>將整個掃描件沿平面鏡像；<b>對稱合成</b>保留單側並鏡像覆蓋另一側，適合修復單側破損或掃描不完整的對稱件。按 <b>Ctrl+Z</b> 可復原。
+            <b>{t('mesh.mirror.modeWhole')}</b>
+            {t('mesh.mirror.infoMid1')}
+            <b>{t('mesh.mirror.modeSymmetric')}</b>
+            {t('mesh.mirror.infoMid2')}
+            <b>Ctrl+Z</b>
+            {t('mesh.mirror.infoPost')}
           </p>
         </InfoDot>
       </div>
 
       <div className="field">
-        <span>模式</span>
-        <div className="moderow" role="radiogroup" aria-label="鏡像模式">
+        <span>{t('mesh.mirror.modeLabel')}</span>
+        <div className="moderow" role="radiogroup" aria-label={t('mesh.mirror.modeAria')}>
           {MODES.map((mode) => (
             <button
               key={mode.id}
@@ -66,16 +73,16 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
               data-test={`mirror-mode-${mode.id}`}
               disabled={busy}
               onClick={() => m.setMirrorMode(mode.id)}
-              title={mode.title}
+              title={t(mode.titleKey)}
             >
-              {mode.label}
+              {t(mode.labelKey)}
             </button>
           ))}
         </div>
       </div>
 
       <label className="field">
-        <span>鏡像基準面</span>
+        <span>{t('mesh.mirror.refLabel')}</span>
         <select
           data-test="mirror-ref"
           value={String(m.mirrorRef)}
@@ -84,13 +91,13 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         >
           <PlaneRefOptions options={options} />
           {!axisName && !options.some((el) => el.id === m.mirrorRef) && (
-            <option value={String(m.mirrorRef)}>（原元素已刪除）</option>
+            <option value={String(m.mirrorRef)}>{t('mesh.common.deletedElement')}</option>
           )}
         </select>
       </label>
 
       <NumberField
-        label={axisName ?? '偏移距離'}
+        label={axisName ?? t('mesh.mirror.offsetLabel')}
         testId="mirror-offset"
         value={plane?.offset ?? m.mirrorOffset}
         step={0.1}
@@ -100,15 +107,15 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         onCommit={m.setMirrorOffset}
         hint={
           axisName
-            ? `鏡像平面所在的 ${axisName} 軸座標位置，預設位於零件中央。`
-            : '鏡像平面沿參照元素方向自其中心移動的距離，預設位於零件中央。'
+            ? t('mesh.mirror.offsetAxisHint', { axis: axisName })
+            : t('mesh.mirror.offsetElemHint')
         }
       />
 
       {symmetric && (
         <div className="field">
-          <span>保留側</span>
-          <div className="moderow" role="radiogroup" aria-label="保留側">
+          <span>{t('mesh.mirror.keepLabel')}</span>
+          <div className="moderow" role="radiogroup" aria-label={t('mesh.mirror.keepAria')}>
             {(['plus', 'minus'] as const).map((k) => (
               <button
                 key={k}
@@ -118,13 +125,9 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
                 data-test={`mirror-keep-${k}`}
                 disabled={busy}
                 onClick={() => m.setMirrorKeep(k)}
-                title={
-                  k === 'plus'
-                    ? '保留正方向側並鏡像至另一側'
-                    : '保留負方向側並鏡像至另一側'
-                }
+                title={k === 'plus' ? t('mesh.mirror.keepPlusTitle') : t('mesh.mirror.keepMinusTitle')}
               >
-                {`${k === 'plus' ? '+' : '−'}${axisName ?? ''} 側`}
+                {t('mesh.cut.sideLabel', { sign: k === 'plus' ? '+' : '−', axis: axisName ?? '' })}
               </button>
             ))}
           </div>
@@ -141,20 +144,18 @@ export function MirrorTool({ ready, busy, onMirror }: { ready: boolean; busy: bo
         {m.editing ? (
           <>
             <span className="spinner" />
-            鏡像運算中...
+            {t('mesh.mirror.mirroring')}
           </>
         ) : symmetric ? (
-          '執行對稱合成'
+          t('mesh.mirror.runSymmetric')
         ) : (
-          '執行鏡像翻轉'
+          t('mesh.mirror.runWhole')
         )}
       </button>
-      {!plane && <p className="hint">請先選擇鏡像基準面。</p>}
+      {!plane && <p className="hint">{t('mesh.mirror.chooseRef')}</p>}
       {plane && ready && (
         <p className="hint" data-test="mirror-hint">
-          {symmetric
-            ? '被取代側已切除，並於原處預覽對稱合成結果。'
-            : '半透明預覽顯示鏡像後的位置與姿態。'}
+          {symmetric ? t('mesh.mirror.hintSymmetric') : t('mesh.mirror.hintWhole')}
         </p>
       )}
     </div>

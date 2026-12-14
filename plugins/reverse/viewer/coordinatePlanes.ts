@@ -17,9 +17,9 @@ import { pinLabel } from '../../../src/viewer/overlays'
  *  part centred on the origin, and not so far past it that the planes are
  *  what the view is made of. */
 const PLANE_HALF = 0.5
-const SHEET_OPACITY = 0.06
-const SHEET_LIT_OPACITY = 0.2
-const BORDER_OPACITY = 0.45
+const SHEET_OPACITY = 0.04
+const SHEET_LIT_OPACITY = 0.14
+const BORDER_OPACITY = 0.25
 
 export interface CoordinatePlanesContext {
   partGroup: THREE.Group
@@ -135,7 +135,7 @@ export class CoordinatePlanes {
     for (const p of this.planes) {
       const lit = p.axis === this.hovered || p.axis === this.selected
       p.sheet.opacity = lit ? SHEET_LIT_OPACITY : SHEET_OPACITY
-      p.border.opacity = lit ? 1 : BORDER_OPACITY
+      p.border.opacity = lit ? 0.65 : BORDER_OPACITY
     }
     this.dropLabel()
     const named = this.planes.find((p) => p.axis === this.hovered) ?? this.planes.find((p) => p.axis === this.selected)

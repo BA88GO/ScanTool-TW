@@ -23,6 +23,7 @@ import type { ImportQueue } from './importQueue'
 import { surfacesMoved } from './surfaces'
 import { usePrefs } from '../state/prefsStore'
 import { boundLength, type BoundLength } from './useUnits'
+import { t } from '../i18n'
 
 /** The lengths of a note written now, in the units shown when it is. */
 const shownLength = (): BoundLength => boundLength(usePrefs.getState().units)
@@ -37,13 +38,16 @@ export interface PartAlignmentDeps {
 
 /** How square an auto-aligned pose came out, as the proposal's note says
  *  it: the largest face's tilt off its axis, and each axis's faces by area. */
-function squareNote(t: AutoAlignTilts, level: AutoAlignLevel, len: BoundLength): string {
-  if (!t.largest) return ''
+function squareNote(tilts: AutoAlignTilts, level: AutoAlignLevel, len: BoundLength): string {
+  if (!tilts.largest) return ''
   const deg = (v: number) => `${v < 0.01 ? v.toFixed(3) : v.toFixed(2)}°`
-  const area = len.units === 'in' ? len.area(t.largest.area, 0) : `${Math.round(t.largest.area)} ${len.word(2)}`
-  const largest = `${level === 'largest' ? 'Squared to its largest face' : 'Its largest face'} (square to ${t.largest.axis.toUpperCase()}, ${area})${level === 'largest' ? ` — it stands ${deg(t.largest.tiltDeg)} off` : ` stands ${deg(t.largest.tiltDeg)} off square`}`
-  const each = t.axes.map((a) => `${a.axis.toUpperCase()} ${deg(a.tiltDeg)}`).join(', ')
-  return ` ${largest}; the faces square to each axis lean off it by ${each}, by area.`
+  const area = len.units === 'in' ? len.area(tilts.largest.area, 0) : `${Math.round(tilts.largest.area)} ${len.word(2)}`
+  const largest = t(
+    level === 'largest' ? 'ui.align.squareLargestLeveled' : 'ui.align.squareLargest',
+    { axis: tilts.largest.axis.toUpperCase(), area, tilt: deg(tilts.largest.tiltDeg) },
+  )
+  const each = tilts.axes.map((a) => `${a.axis.toUpperCase()} ${deg(a.tiltDeg)}`).join(t('ui.align.axisJoin'))
+  return t('ui.align.squareSummary', { largest, each })
 }
 
 export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview }: PartAlignmentDeps) {
@@ -135,24 +139,31 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
       const read0 = await clientRef.current!.autoAlign()
       const r = level === 'largest' ? autoAlignLevel(read0) : read0
       const tilts = autoAlignTilts(r)
-      const pct = (share: number) => `${Math.round(share * 100)} %`
+      const pct = (share: number) => `${Math.round(share * 100)}%`
       const stands = {
-        'open-side': 'the side the scan is open on',
-        face: 'its largest flat face',
-        'axis-end': 'an end of its main axis',
-        extent: 'its flattest side',
+        'open-side': t('ui.align.baseOpenSide'),
+        face: t('ui.align.baseFace'),
+        'axis-end': t('ui.align.baseAxisEnd'),
+        extent: t('ui.align.baseExtent'),
       }[r.base]
       const read =
         r.method === 'principal'
-          ? 'The scan shows no face directions and no round walls, so this is the principal axes of its points — a guess.'
+          ? t('ui.align.readPrincipal')
           : r.method === 'axis'
-            ? `Read off the scan: the main axis from the round walls (${pct(r.wallShare)} of the surface)${
-                r.onAxis ? ', zero on that axis' : ''
-              }; ${pct(r.planeShare)} of the surface is faces square to the axes.`
-            : `Read off the scan: ${pct(r.planeShare)} of the surface is faces square to these axes${
-                r.wallShare >= 0.05 ? `, ${pct(r.wallShare)} more is wall running along them` : ''
-              }.`
-      const note = `${read}${squareNote(tilts, level, shownLength())} The part stands on ${stands}, its long side along X. Change a side or a direction below if it reads the part differently than you do.`
+            ? t('ui.align.readAxis', {
+                wall: pct(r.wallShare),
+                zero: r.onAxis ? t('ui.align.readAxisZero') : '',
+                plane: pct(r.planeShare),
+              })
+            : t('ui.align.readFaces', {
+                plane: pct(r.planeShare),
+                wallNote: r.wallShare >= 0.05 ? t('ui.align.readFacesWall', { wall: pct(r.wallShare) }) : '',
+              })
+      const note = t('ui.align.autoNote', {
+        read,
+        square: squareNote(tilts, level, shownLength()),
+        stands,
+      })
       useStore.getState().proposeAlignment(autoAlignPicks(r, 0.2 * useStore.getState().modelSize), note)
       useStore.getState().setStatus('Auto-align — check the previewed pose, then press Confirm alignment.')
       return tilts
@@ -205,7 +216,10 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
           return false
         }
         plane = { normal: r.normal, point: r.point }
-        from = `the scan’s mirror plane (σ ${shownLength().fmt(r.rms, 3)}${r.rms > SYMMETRY_MAX_RMS_MM ? ', a loose match' : ''})`
+        from = t('ui.align.symFromScan', {
+          rms: shownLength().fmt(r.rms, 3),
+          loose: r.rms > SYMMETRY_MAX_RMS_MM ? t('ui.align.symLoose') : '',
+        })
       }
       const settled = poseOnSymmetry(pose.axes, pose.origin, plane)
       if (!settled) {
@@ -213,7 +227,13 @@ export function partAlignment({ clientRef, sceneRef, imports, maps, clearPreview
         return false
       }
       const names = ['YZ', 'XZ', 'XY']
-      const note = `Settled on ${from}: it is the ${names[settled.axis]} plane now — ${'XYZ'[settled.axis]} turned ${settled.tiltDeg.toFixed(2)}° onto its normal, the zero point moved ${shownLength().fmt(settled.shiftMm, 2)} onto it. The steps below are this pose as points; change a side or a direction if it reads the part differently than you do.`
+      const note = t('ui.align.symNote', {
+        from,
+        plane: names[settled.axis],
+        axis: 'XYZ'[settled.axis],
+        tilt: settled.tiltDeg.toFixed(2),
+        shift: shownLength().fmt(settled.shiftMm, 2),
+      })
       useStore.getState().proposeAlignment(autoAlignPicks(settled, 0.2 * useStore.getState().modelSize), note)
       useStore.getState().setStatus('Use symmetry — check the previewed pose, then press Confirm alignment.')
       return true

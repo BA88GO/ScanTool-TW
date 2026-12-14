@@ -24,8 +24,8 @@ import { FACE_SLICE_INSET_MM, liftPoint, type Feature, type PlaneRef, type Sketc
 import { resolveAxis, resolveFeatures, resolvePlaneFrame } from '../core/resolve'
 import { chainsOfEdges } from '../core/segment'
 import { imageCorners } from '../core/sketchImage'
-import { edgeGrip, extrudeGrips, extrudeGripsAt, faceGrip, moveGrip, moveGrips, prismStretch, revolveGrip, taperGrip, type FeatureGrip } from '../core/preview'
-import { matrix4Of, mergeMeshes, movedFaceMesh, moveMatrix } from '../core/move'
+import { edgeGrip, extrudeGrips, extrudeGripsAt, faceGrip, isMoveGripSide, moveGrip, prismStretch, revolveGrip, taperGrip, type FeatureGrip } from '../core/preview'
+import { matrix4Of, mergeMeshes, movedFaceMesh, movedPivot, moveMatrix } from '../core/move'
 import { bodiesOfPick } from '../core/bodyFolders'
 import { projectEdge, projectSketchEntity, type Projectable } from '../core/project'
 import { matchEdge, matchFace, matchTolerance, movedFingerprints, splitEdges, tangentChain } from '../core/topo'
@@ -41,6 +41,7 @@ import { projectCut } from '../../../src/core/section/slice'
 import type { MeshWorkerClient } from '../../../src/core/workerClient'
 import { colormapById } from '../../../src/core/field/colormap'
 import { usePrefs } from '../../../src/state/prefsStore'
+import { useT } from '../../../src/i18n'
 import { fmtLen, toDisplay, unitWord } from '../../../src/core/units'
 import { useRePrefs } from '../state/rePrefs'
 import { bodyColor, coordinatePlaneShown, featureOfDraft, gripFieldValue, historyEditOf, reEditorOpen, selectionItems, sketchesUsedBy, snapDraftOf, useReverse, type BodyPick } from '../state/reStore'
@@ -558,7 +559,7 @@ export function useReverseWorkspace({
     // to show, whatever hint a list that has since gone left behind.
     const draft = useReverse.getState().sketchDraft
     if (draft) {
-      reSceneOf(scene).setPlaneHint(draft.frame, SKETCH_COLOR, draft.name, 0.06)
+      reSceneOf(scene).setPlaneHint(draft.frame, SKETCH_COLOR, '', 0.06)
       scene.setHintedElements([])
       return clear
     }
@@ -1312,18 +1313,29 @@ export function useReverseWorkspace({
     const scene = sceneRef.current
     if (!scene) return
     let grips: FeatureGrip[] = []
+    let biGrips: { side: 'radius' | 'extrudeFrom' | 'extrudeTo' | 'taper' | 'thickness' | 'move'; position: [number, number, number]; dir: [number, number, number]; color?: string }[] = []
+    let moveGizmo: { pivot: Vec3; translate: Vec3; rotate: Vec3 } | null = null
     if (featureOpen && featureDraft) {
       if ((featureDraft.kind === 'fillet' || featureDraft.kind === 'chamfer') && featureDraft.edges[0]) {
         const g = edgeGrip(featureDraft.edges[0].fingerprint)
-        if (g) grips = [g]
-      } else if (featureDraft.kind === 'shell' && featureDraft.faces[0]) grips = [faceGrip(featureDraft.faces[0].fingerprint)]
-      else if (featureDraft.kind === 'moveFace' && featureDraft.faces[0]) grips = [moveGrip(featureDraft.faces[0].fingerprint, featureDraft.offset)]
-      else if (featureDraft.kind === 'moveBody' && featureDraft.bodies.length > 0) grips = moveGrips(featureDraft)
+        if (g) {
+          biGrips = [{ side: 'radius', position: g.position, dir: g.dir, color: '#FF9F0A' }]
+        }
+      } else if (featureDraft.kind === 'shell' && featureDraft.faces[0]) {
+        const g = faceGrip(featureDraft.faces[0].fingerprint)
+        biGrips = [{ side: 'thickness', position: g.position, dir: g.dir, color: '#FF9F0A' }]
+      } else if (featureDraft.kind === 'moveFace' && featureDraft.faces[0]) {
+        const g = moveGrip(featureDraft.faces[0].fingerprint, featureDraft.offset)
+        biGrips = [{ side: 'move', position: g.position, dir: g.dir, color: '#FF9F0A' }]
+      } else if (featureDraft.kind === 'moveBody' && featureDraft.bodies.length > 0) {
+        moveGizmo = { pivot: movedPivot(featureDraft), translate: featureDraft.translate, rotate: featureDraft.rotate }
+      }
     } else if (featureOpen && extrudeDraft?.face) {
-      // A pulled face: the arrows through the face's centre along its
-      // normal.
+      // A pulled face: bidirectional 3D arrows through the face's centre along its normal.
       const fp = extrudeDraft.face.face
-      grips = extrudeGripsAt(fp.centroid, extrudeDraft.direction ?? normalize(fp.dir) ?? [0, 0, 1], extrudeDraft.extent)
+      biGrips = extrudeGripsAt(fp.centroid, extrudeDraft.direction ?? normalize(fp.dir) ?? [0, 0, 1], extrudeDraft.extent)
+        .filter((g): g is FeatureGrip & { side: 'extrudeFrom' | 'extrudeTo' } => g.side === 'extrudeFrom' || g.side === 'extrudeTo')
+        .map((g) => ({ side: g.side, position: g.position, dir: g.dir, color: '#FF9F0A' }))
     } else if (featureOpen && draft && draft.sketchId !== null) {
       const sketch = features.find((f): f is SketchFeature => f.kind === 'sketch' && f.id === draft.sketchId)
       if (sketch) {
@@ -1332,7 +1344,10 @@ export function useReverseWorkspace({
           // Swept askew, the arrows go the way it is swept; the taper's grip
           // stands on a side square to the plane, so it stays away.
           const taper = extrudeDraft.direction ? null : taperGrip(sketch.frame, regions, extrudeDraft.extent, -extrudeDraft.draftDeg)
-          grips = [...extrudeGrips(sketch.frame, regions, extrudeDraft.extent, extrudeDraft.direction), ...(taper ? [taper] : [])]
+          biGrips = extrudeGrips(sketch.frame, regions, extrudeDraft.extent, extrudeDraft.direction)
+            .filter((g): g is FeatureGrip & { side: 'extrudeFrom' | 'extrudeTo' } => g.side === 'extrudeFrom' || g.side === 'extrudeTo')
+            .map((g) => ({ side: g.side, position: g.position, dir: g.dir, color: '#FF9F0A' }))
+          if (taper) biGrips.push({ side: 'taper', position: taper.position, dir: taper.dir, color: '#FF9F0A' })
         }
         else if (revolveDraft?.axis) {
           const axis = resolveAxis(revolveDraft.axis, sketch, resolveContext())
@@ -1342,6 +1357,18 @@ export function useReverseWorkspace({
       }
     }
     scene.setFeatureGrips(grips, ghostColor())
+    reSceneOf(scene).setBidirectionalGrips(biGrips)
+    reSceneOf(scene).setMoveBodyGizmo(moveGizmo)
+    // Show the floating dimension input immediately on the primary bidirectional
+    // handle when entering fillet/chamfer/extrude/shell/moveFace without needing a drag first.
+    if (biGrips.length > 0) {
+      const curField = useReverse.getState().gripField
+      const hasCurrent = curField !== null && (biGrips.some((g) => g.side === curField) || grips.some((g) => g.side === curField))
+      if (!hasCurrent) {
+        const primary = biGrips.find((g) => g.side === 'extrudeTo') ?? biGrips[0]
+        useReverse.getState().setGripField(primary.side)
+      }
+    }
     // Runs on the listed dependencies only, not on everything it reads.
   }, [featureOpen, extrudeDraft, revolveDraft, featureDraft, features, sceneRef])
 
@@ -1351,19 +1378,51 @@ export function useReverseWorkspace({
   // useReversePlugin); an expression as it is written.
   const gripField = useReverse((s) => s.gripField)
   const units = usePrefs((s) => s.units)
+  const { t, lang } = useT()
   useEffect(() => {
     const scene = sceneRef.current
     if (!scene) return
     const re = useReverse.getState()
     const shown = featureOpen && gripField ? gripFieldValue(re) : null
     const length = shown?.unit === 'mm'
-    scene.setGripField(
+    const ext = re.extrudeDraft
+    const canCut = ext ? re.bodies.some((b) => b.id !== ext.featureId && !b.surface) : false
+    const booleanOp = ext
+      ? {
+          op: ext.op,
+          canCut,
+          labels: {
+            join: t('rev.extrude.pillJoin'),
+            cut: t('rev.extrude.pillCut'),
+            new: t('rev.extrude.pillNew'),
+          },
+          onChange: (op: 'join' | 'cut' | 'new') => useReverse.getState().setExtrudeOp(op),
+        }
+      : undefined
+    const fieldPayload =
       shown && gripField
-        ? { side: gripField, value: length ? toDisplay(shown.value, units) : shown.value, unit: length ? unitWord(units) : shown.unit, ...(shown.expr !== undefined ? { text: shown.expr } : {}) }
+        ? {
+            side: gripField,
+            value: length ? toDisplay(shown.value, units) : shown.value,
+            unit: length ? unitWord(units) : shown.unit,
+            ...(shown.expr !== undefined ? { text: shown.expr } : {}),
+            ...(booleanOp ? { booleanOp } : {}),
+          }
+        : null
+    scene.setGripField(fieldPayload)
+    reSceneOf(scene).setBidirectionalGripField(fieldPayload)
+    reSceneOf(scene).setMoveBodyGizmoField(
+      fieldPayload && isMoveGripSide(fieldPayload.side)
+        ? {
+            side: fieldPayload.side,
+            value: fieldPayload.value,
+            unit: fieldPayload.unit,
+            ...(fieldPayload.text !== undefined ? { text: fieldPayload.text } : {}),
+          }
         : null,
     )
     // Runs on the listed dependencies only, not on everything it reads.
-  }, [featureOpen, gripField, extrudeDraft, revolveDraft, featureDraft, sceneRef, units])
+  }, [featureOpen, gripField, extrudeDraft, revolveDraft, featureDraft, bodies, sceneRef, units, lang, t])
 
   const exportStep = async () => {
     const re = useReverse.getState()

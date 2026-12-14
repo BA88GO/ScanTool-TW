@@ -251,6 +251,96 @@ export class SmoothBrushSession {
   }
 
   /**
+   * 查詢筆刷半徑內、未被鎖定且法線同向之頂點索引與餘弦衰減權重（供 3D 即時高亮預覽使用）。
+   * 結果寫入呼叫端提供的陣列以避免每幀 GC。
+   */
+  queryAffectedVertices(
+    center: readonly [number, number, number],
+    hitNormal: readonly [number, number, number],
+    radiusMm: number,
+    candidateVertices: readonly number[] | undefined,
+    outVerts: number[],
+    outWeights: number[],
+  ): number {
+    outVerts.length = 0
+    outWeights.length = 0
+
+    const cx = center[0]
+    const cy = center[1]
+    const cz = center[2]
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cz)) {
+      return 0
+    }
+
+    const radius = Math.max(0.5, Number.isFinite(radiusMm) ? radiusMm : 8)
+    const r2 = radius * radius
+
+    const hnx = hitNormal[0]
+    const hny = hitNormal[1]
+    const hnz = hitNormal[2]
+    const hLen =
+      Number.isFinite(hnx) && Number.isFinite(hny) && Number.isFinite(hnz)
+        ? Math.hypot(hnx, hny, hnz)
+        : 0
+    const useNormalFilter = hLen > 1e-6
+    const nfx = useNormalFilter ? hnx / hLen : 0
+    const nfy = useNormalFilter ? hny / hLen : 0
+    const nfz = useNormalFilter ? hnz / hLen : 0
+
+    const pos = this.positions
+    const nrm = this.normals
+    const locked = this.locked
+    const activeMark = this.activeMark
+
+    const testVertex = (v: number) => {
+      if (v < 0 || v >= this.vertexCount) return
+      if (activeMark[v] || locked[v]) return
+      const vx = pos[v * 3]
+      const vy = pos[v * 3 + 1]
+      const vz = pos[v * 3 + 2]
+      if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return
+
+      const dx = vx - cx
+      const dy = vy - cy
+      const dz = vz - cz
+      const d2 = dx * dx + dy * dy + dz * dz
+      if (d2 >= r2) return
+
+      if (useNormalFilter) {
+        const vnx = nrm[v * 3]
+        const vny = nrm[v * 3 + 1]
+        const vnz = nrm[v * 3 + 2]
+        if (!Number.isFinite(vnx) || !Number.isFinite(vny) || !Number.isFinite(vnz)) return
+        const dot = vnx * nfx + vny * nfy + vnz * nfz
+        if (dot <= SMOOTH_NORMAL_MIN_DOT) return
+      }
+
+      const t = Math.sqrt(d2) / radius
+      const weight = 0.5 * (1 + Math.cos(Math.PI * t))
+      if (!Number.isFinite(weight) || weight <= 1e-4) return
+
+      activeMark[v] = 1
+      outVerts.push(v)
+      outWeights.push(weight)
+    }
+
+    if (candidateVertices && candidateVertices.length > 0) {
+      for (let i = 0; i < candidateVertices.length; i++) {
+        testVertex(candidateVertices[i])
+      }
+    } else {
+      for (let v = 0; v < this.vertexCount; v++) {
+        testVertex(v)
+      }
+    }
+
+    for (let i = 0; i < outVerts.length; i++) {
+      activeMark[outVerts[i]] = 0
+    }
+    return outVerts.length
+  }
+
+  /**
    * 對筆刷範圍內的未鎖定同向頂點執行一次安全化局部平滑（Taubin 或標準拉普拉斯）：
    * - 步距節流：與上次觸發點 3D 距離需 > max(0.5, radius * 0.25)
    * - 法線朝向過濾：頂點法線與擊中面法線點積 > 0.25（約夾角 < 75°）

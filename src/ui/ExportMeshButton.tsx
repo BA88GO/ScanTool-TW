@@ -12,17 +12,18 @@ import type { DisplayUnits } from '../core/units'
 import { useUnits } from '../app/useUnits'
 import { useDismiss } from './useDismiss'
 import { useOpenUp } from './useOpenUp'
+import { useT } from '../i18n'
 
-const FORMAT_LABEL: Record<MeshFormat, string> = {
-  stl: 'STL in millimetres',
-  'stl-in': 'STL in inches',
-  '3mf': '3MF',
+const FORMAT_LABEL_KEY: Record<MeshFormat, string> = {
+  stl: 'ui.exportMesh.labelStl',
+  'stl-in': 'ui.exportMesh.labelStlIn',
+  '3mf': 'ui.exportMesh.label3mf',
 }
 
-const FORMAT_TITLE: Record<MeshFormat, string> = {
-  stl: 'Binary STL in millimetres — every program reads it; the file does not say its units',
-  'stl-in': 'Binary STL in inches, every vertex divided by 25.4 — for a program that reads an STL as inches; the file does not say its units',
-  '3mf': '3MF — says it is in millimetres, keeps the part’s colours; slicers and most mesh editors read it',
+const FORMAT_TITLE_KEY: Record<MeshFormat, string> = {
+  stl: 'ui.exportMesh.titleStl',
+  'stl-in': 'ui.exportMesh.titleStlIn',
+  '3mf': 'ui.exportMesh.title3mf',
 }
 
 /** The formats in the order offered: the STL in the display units first. */
@@ -47,6 +48,7 @@ export function ExportMeshButton({
   block?: boolean
   onExport: (format: MeshFormat) => void
 }) {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const units = useUnits()
   const menuId = useId()
@@ -73,8 +75,8 @@ export function ExportMeshButton({
       {open && !disabled && (
         <div className={'picklist' + (up ? ' up' : '')} role="menu" ref={list}>
           {formatsFor(units).map((f) => (
-            <button key={f} type="button" role="menuitem" className="pickoption" data-test={`${testId}-${f}`} title={FORMAT_TITLE[f]} onClick={() => choose(f)}>
-              {FORMAT_LABEL[f]}
+            <button key={f} type="button" role="menuitem" className="pickoption" data-test={`${testId}-${f}`} title={t(FORMAT_TITLE_KEY[f])} onClick={() => choose(f)}>
+              {t(FORMAT_LABEL_KEY[f])}
             </button>
           ))}
         </div>

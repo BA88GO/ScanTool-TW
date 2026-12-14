@@ -46,10 +46,12 @@ export function ValueWindow({
   value,
   testId,
   over = false,
+  badge,
 }: {
   value: ReadValue
   testId: string
   over?: boolean
+  badge?: { text: string; pass: boolean }
 }) {
   return value.invalid ? (
     <div className="dro-window alarm" data-test={testId}>
@@ -57,7 +59,17 @@ export function ValueWindow({
     </div>
   ) : (
     <div className={over ? 'dro-window over' : 'dro-window'} data-test={testId}>
-      <DroValue value={value.value!} />
+      <span className="dro-reading">
+        <DroValue value={value.value!} />
+      </span>
+      {badge && (
+        <span
+          className={`tol-badge ${badge.pass ? 'is-pass' : 'is-fail'}`}
+          data-test={badge.pass ? 'verdict-pass' : 'fail'}
+        >
+          {badge.text}
+        </span>
+      )}
     </div>
   )
 }

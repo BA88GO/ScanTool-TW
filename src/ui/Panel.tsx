@@ -4,6 +4,7 @@
 
 import { useEffect } from 'react'
 import { draftHolds, useStore, type SelectMode } from '../state/store'
+import { useQuickMeasure, type QuickMeasureMode } from '../state/quickMeasureStore'
 import { dimHolds } from '../state/historyStore'
 import { sectionElementsOf, useFlat } from '../state/flatStore'
 import { usePrefs } from '../state/prefsStore'
@@ -36,6 +37,7 @@ import { CombControls } from './CombControls'
 import { ExportMeshButton } from './ExportMeshButton'
 import type { MeshFormat } from '../core/exportMesh'
 import { useUnits } from '../app/useUnits'
+import { displaySectionName, useT } from '../i18n'
 
 /** The picture on each element type's key. */
 const KIND_ICON: Record<(typeof ELEMENT_KINDS)[number]['id'], IconName> = {
@@ -69,6 +71,7 @@ export function Panel({
   onCancelSection,
   onConfirmSection,
   onCopy,
+  onExportSnapshot,
   onAutoAlign,
   onAlignSymmetry,
   onStartAlignment,
@@ -111,6 +114,8 @@ export function Panel({
   onCancelSection: () => void
   onConfirmSection: () => void
   onCopy: () => void
+  /** Export the current 3D view with visible measurement and quick-measure labels as PNG. */
+  onExportSnapshot: () => void
   onAutoAlign: () => void
   onAlignSymmetry: () => void
   onStartAlignment: () => void
@@ -131,7 +136,18 @@ export function Panel({
 }) {
   const fileName = useStore((s) => s.fileName)
   const busy = useStore((s) => s.busy)
+  const { t, lang } = useT()
   const noviceMode = usePrefs((s) => s.noviceMode)
+  const quickMode = useQuickMeasure((s) => s.mode)
+  const quickItemCount = useQuickMeasure((s) => s.items.length)
+  const quickDraftCount = useQuickMeasure((s) => s.draftPoints.length)
+  const quickDraftPlaneCount = useQuickMeasure((s) => s.draftPlanes.length)
+  const quickStatsOpen = useQuickMeasure((s) => s.statsOpen)
+  const quickMeshStats = useQuickMeasure((s) => s.meshStats)
+  const toggleQuickMode = (target: Exclude<QuickMeasureMode, null>) => {
+    if (draft && !draftHolds(draft)) onCancelDraft()
+    useQuickMeasure.getState().toggleMode(target)
+  }
   // Every reading in the lists is written in the units shown.
   const units = useUnits()
   /** What a constructed row says on hover: what it is built from, and that it
@@ -147,6 +163,9 @@ export function Panel({
   const discarded = useStore((s) => s.discarded)
   const forgetDiscarded = useStore((s) => s.forgetDiscarded)
   const dimDraft = useStore((s) => s.dimDraft)
+  const smartSelectDimensionElement = useStore((s) => s.smartSelectDimensionElement)
+  const quickSelectIds = useStore((s) => s.quickSelectIds)
+  const toggleQuickSelect = useStore((s) => s.toggleQuickSelect)
   const alignDraft = useStore((s) => s.alignDraft)
   const sections = useStore((s) => s.sections)
   const sectionDraft = useStore((s) => s.sectionDraft)
@@ -227,6 +246,144 @@ export function Panel({
           onOpenScan={onOpenScan}
         />
       </div>
+
+      {sectionDraft === null && (
+        <div className="group quick-measure-group" data-test="quick-measure-section">
+          <div className="sec-head quick-measure-head">
+            <span>{t('coord.qm.title')}</span>
+            <button
+              type="button"
+              className="quick-measure-clear"
+              data-test="quick-measure-clear"
+              disabled={quickItemCount === 0 && quickDraftCount === 0 && quickDraftPlaneCount === 0}
+              onClick={() => useQuickMeasure.getState().clearAll()}
+              title={t('coord.qm.clearTitle')}
+            >
+              {quickItemCount > 0 ? t('coord.qm.clearCount', { count: quickItemCount }) : t('coord.qm.clear')}
+            </button>
+          </div>
+          <div className="quick-measure-grid">
+            <button
+              type="button"
+              data-test="quick-measure-distance"
+              className={quickMode === 'distance' ? 'qm-btn on qm-dist' : 'qm-btn qm-dist'}
+              aria-pressed={quickMode === 'distance'}
+              disabled={!fileName || busy || editorOpen}
+              onClick={() => toggleQuickMode('distance')}
+              title={t('coord.qm.distTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <line x1="3" y1="13" x2="15" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="3.5" cy="12.7" r="2.1" fill="currentColor" />
+                <circle cx="14.5" cy="5.3" r="2.1" fill="currentColor" />
+              </svg>
+              <span>{t('coord.qm.dist')}</span>
+            </button>
+            <button
+              type="button"
+              data-test="quick-measure-angle"
+              className={quickMode === 'angle' ? 'qm-btn on qm-ang' : 'qm-btn qm-ang'}
+              aria-pressed={quickMode === 'angle'}
+              disabled={!fileName || busy || editorOpen}
+              onClick={() => toggleQuickMode('angle')}
+              title={t('coord.qm.angleTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <polyline points="15,4 4,14 15,14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M8.5,10 A6,6 0 0,1 10.2,14" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                <circle cx="4" cy="14" r="1.8" fill="currentColor" />
+              </svg>
+              <span>{t('coord.qm.angle')}</span>
+            </button>
+            <button
+              type="button"
+              data-test="quick-measure-perimeter"
+              className={quickMode === 'perimeter' ? 'qm-btn on qm-peri' : 'qm-btn qm-peri'}
+              aria-pressed={quickMode === 'perimeter'}
+              disabled={!fileName || busy || editorOpen}
+              onClick={() => toggleQuickMode('perimeter')}
+              title={t('coord.qm.periTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <polyline points="2.5,13 6.5,5.5 11.5,11 15.5,4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="2.5" cy="13" r="1.6" fill="currentColor" />
+                <circle cx="6.5" cy="5.5" r="1.6" fill="currentColor" />
+                <circle cx="11.5" cy="11" r="1.6" fill="currentColor" />
+                <circle cx="15.5" cy="4.5" r="1.6" fill="currentColor" />
+              </svg>
+              <span>{t('coord.qm.peri')}</span>
+            </button>
+            <button
+              type="button"
+              data-test="quick-measure-p2p"
+              className={quickMode === 'pointToPlane' ? 'qm-btn on qm-p2p' : 'qm-btn qm-p2p'}
+              aria-pressed={quickMode === 'pointToPlane'}
+              disabled={!fileName || busy || editorOpen}
+              onClick={() => toggleQuickMode('pointToPlane')}
+              title={t('coord.qm.p2pTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <polygon points="2,13 7,10.5 16,13 11,15.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <line x1="9" y1="3.5" x2="9" y2="12.6" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2 1.5" />
+                <circle cx="9" cy="3.5" r="2" fill="currentColor" />
+              </svg>
+              <span>{t('coord.qm.p2p')}</span>
+            </button>
+            <button
+              type="button"
+              data-test="quick-measure-plane-angle"
+              className={quickMode === 'planeAngle' ? 'qm-btn on qm-pang' : 'qm-btn qm-pang'}
+              aria-pressed={quickMode === 'planeAngle'}
+              disabled={!fileName || busy || editorOpen}
+              onClick={() => toggleQuickMode('planeAngle')}
+              title={t('coord.qm.planeAngleTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <polygon points="2.5,5.5 7.5,3 9.5,12 4.5,14.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <polygon points="9.5,12 15.5,9.5 15.5,14.5 9.5,16" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              </svg>
+              <span>{t('coord.qm.planeAngle')}</span>
+            </button>
+            <button
+              type="button"
+              data-test="quick-measure-volume"
+              className={quickStatsOpen ? 'qm-btn on qm-vol' : 'qm-btn qm-vol'}
+              aria-pressed={quickStatsOpen}
+              disabled={!fileName || busy}
+              onClick={() => useQuickMeasure.getState().toggleStats()}
+              title={t('coord.qm.volAreaTitle')}
+            >
+              <svg viewBox="0 0 18 18" aria-hidden="true">
+                <polygon points="9,2.5 15,5.8 15,12.2 9,15.5 3,12.2 3,5.8" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                <polyline points="3,5.8 9,9 15,5.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <line x1="9" y1="9" x2="9" y2="15.5" stroke="currentColor" strokeWidth="1.3" />
+              </svg>
+              <span>{t('coord.qm.volArea')}</span>
+            </button>
+          </div>
+          {quickStatsOpen && quickMeshStats && (
+            <div className="quick-measure-stats" data-test="quick-measure-stats">
+              <div className="qm-stat-row">
+                <span className="qm-stat-label">{t('coord.qm.surfaceArea')}</span>
+                <div className="qm-stat-vals">
+                  {/* units-ok: quick-measure readout explicitly shows mm² and cm² per spec */}
+                  <b>{quickMeshStats.areaMm2.toLocaleString('en-US', { maximumFractionDigits: 2 })} mm²</b>
+                  <span>{quickMeshStats.areaCm2.toLocaleString('en-US', { maximumFractionDigits: 2 })} cm²</span>
+                </div>
+              </div>
+              <div className="qm-stat-row">
+                <span className="qm-stat-label">{t('coord.qm.volume')}</span>
+                <div className="qm-stat-vals">
+                  {/* units-ok: quick-measure readout explicitly shows mm³ and cm³ per spec */}
+                  <b>{quickMeshStats.volumeMm3.toLocaleString('en-US', { maximumFractionDigits: 2 })} mm³</b>
+                  <span>{quickMeshStats.volumeCm3.toLocaleString('en-US', { maximumFractionDigits: 2 })} cm³</span>
+                </div>
+              </div>
+              <div className="qm-stat-note">{t('coord.qm.watertightNote')}</div>
+            </div>
+          )}
+        </div>
+      )}
 
       <AlignmentSection
         onAutoAlign={onAutoAlign}
@@ -378,11 +535,18 @@ export function Panel({
                   </b>
                 )
               }
-              selected={selectedIds.has(el.id) || draft?.editId === el.id}
+              selected={selectedIds.has(el.id) || (!editorOpen && quickSelectIds.includes(el.id)) || draft?.editId === el.id}
               editorOpen={editorOpen}
               editDisabled={el.status === 'fitting'}
               onEdit={() => onEditElement(el.id)}
               onToggleVisible={() => toggleElementVisible(el.id)}
+              onPick={
+                dimDraft && !draft && el.fit
+                  ? () => smartSelectDimensionElement(el.id)
+                  : !editorOpen && el.fit
+                    ? (e) => toggleQuickSelect(el.id, e.ctrlKey || e.metaKey)
+                    : undefined
+              }
               onHover={(on) => peekRow(on, 'element', el.id)}
               onDelete={() => onDelete(el.id)}
             />
@@ -417,7 +581,7 @@ export function Panel({
               <ElementRow
                 key={sec.id}
                 testId="section-row"
-                name={sec.name}
+                name={displaySectionName(sec.name, lang)}
                 color={sec.color}
                 visible={sec.visible}
                 reading={
@@ -441,14 +605,14 @@ export function Panel({
                 editorOpen={editorOpen}
                 onEdit={() => onEditSection(sec.id)}
                 onToggleVisible={() => toggleSectionVisible(sec.id)}
+                onPick={dimDraft && !draft && sec.cut ? () => smartSelectDimensionElement(sec.id) : undefined}
                 onHover={(on) => peekRow(on, 'section', sec.id)}
                 onDelete={() => onDeleteSection(sec.id)}
               />
             )
           })}
           <p className="hint">
-            Measure a section in the <b>2D Measure</b> workspace. What you fit on its sheet is drawn
-            on the cut here and goes into the STEP file with the section.
+            {t('coord.panel.section2dHint')}
           </p>
           <CombControls where="part" />
         </div>
@@ -533,6 +697,14 @@ export function Panel({
               disabled={elements.every((e) => !e.fit)}
               onCopy={onCopy}
             />
+            <button
+              data-test="export-snapshot"
+              disabled={busy}
+              onClick={onExportSnapshot}
+              title={t('coord.panel.snapshotTitle')}
+            >
+              {t('coord.panel.snapshot')}
+            </button>
             <button
               data-test="export-step"
               disabled={elements.every((e) => !e.fit) && !anyMeasuredOnSections && !anyBlock}

@@ -13,6 +13,7 @@ import { pausePlayback, resumePlayback, stepPlayback, stopPlayback } from './pla
 import { NO_PICK } from '../core/bodyFolders'
 import { useNotes } from '../state/noteStore'
 import { networkFinishPlacing, networkKey } from './useNetworkLayer'
+import { useSketchOffset } from '../ui/sketchOffsetState'
 
 /** The sketch's tools by the letters CAD has them on: D is the one asked for
  *  most — a dimension, on whatever is clicked next. */
@@ -64,12 +65,39 @@ export const reverseKeyboard: KeyboardContribution = {
       const d = re.sketchDraft
       const tool = !e.ctrlKey && !e.altKey && !e.metaKey ? SKETCH_TOOL_KEYS[e.key.toLowerCase()] : undefined
       if (e.key === 'Escape') {
-        // A dimension following the cursor is taken back, never made; a
-        // spline's points are made the curve, as a chain of lines is ended
-        // with the lines it has.
-        if (d.tool === 'spline' && d.pending.length > 0) re.finishSpline()
-        else if (d.pending.length > 0 || d.dimPick || d.dimMade != null || d.selection.length > 0 || d.selectedConstraint !== null) re.clearSelection()
-        else if (d.tool !== 'select') re.setSketchTool('select')
+        // Ignore Esc originating from a focused input field (already blurred by global handler).
+        const target = e.target as HTMLElement | null
+        if (target && (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)) {
+          return true
+        }
+        // Stage 1: Cancel active offset / pattern / imagePick / non-select drawing or modify tool and return to Select mode.
+        if (useSketchOffset.getState().active) {
+          useSketchOffset.getState().exit()
+          re.clearSelection()
+          if (d.tool !== 'select') re.setSketchTool('select')
+          return true
+        }
+        if (d.pattern) {
+          re.cancelSketchPattern()
+          return true
+        }
+        if (d.imagePick) {
+          re.startImagePick(null)
+          return true
+        }
+        if (d.tool !== 'select') {
+          if (d.tool === 'spline' && d.pending.length > 0) re.finishSpline()
+          re.setSketchTool('select')
+          return true
+        }
+        // Stage 2: In Select mode with selection or active constraint -> clear selection (closes radial menu & returns to draw bar).
+        if (d.pending.length > 0 || d.dimPick || d.dimMade != null || d.selection.length > 0 || d.selectedConstraint !== null) {
+          re.clearSelection()
+          return true
+        }
+        // Stage 3: In Select mode with nothing selected -> exit sketch mode (commitSketch discards empty/unchanged sketches and saves edits).
+        re.commitSketch()
+        return true
       } else if (e.key === 'Enter') confirmable()?.()
       else if (tool === 'dimension' && d.tool === 'select' && d.selection.length > 0) re.dimensionSelection()
       else if (tool) re.setSketchTool(d.tool === tool ? 'select' : tool)
@@ -82,6 +110,19 @@ export const reverseKeyboard: KeyboardContribution = {
     if (re.extrudeDraft) {
       if (e.key === 'Escape') re.cancelExtrude()
       else if (e.key === 'Enter') confirmable()?.()
+      else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'b') {
+        const active = document.activeElement
+        const inField = active instanceof HTMLElement && (active.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName))
+        if (!inField) {
+          e.preventDefault()
+          const ext = re.extrudeDraft
+          const canCut = re.bodies.some((b) => b.id !== ext.featureId && !b.surface)
+          const order: ('join' | 'cut' | 'new')[] = canCut ? ['join', 'cut', 'new'] : ['join', 'new']
+          const idx = order.indexOf(ext.op)
+          const next = order[(idx + 1) % order.length]
+          re.setExtrudeOp(next)
+        }
+      }
       return true
     }
     if (re.revolveDraft) {

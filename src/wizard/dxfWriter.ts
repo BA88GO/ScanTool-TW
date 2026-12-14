@@ -13,7 +13,19 @@ import {
   type LineEntity2D,
   type SectionAxis,
   type SectionEntity2D,
+  type Vec2D,
 } from './sectionGeometry'
+import {
+  computeClosedRingCentroid,
+  fitChainToSmoothPolyline,
+  type ExportCurveMode,
+} from './splineFitter'
+import {
+  DEFAULT_SHARP_TOLERANCE_MM,
+  MIN_SHARP_EDGE_MM,
+  simplifyClosedRingSharp,
+  simplifyOpenPolylineSharp,
+} from './igesWriter'
 
 export interface DxfLayerInput {
   /** 建議圖層名稱（例如 Z_12_5mm、X_0_0mm、Y_-18_0mm、SHADOW_OUTLINE），若重複將自動加上序號 */
@@ -85,8 +97,16 @@ function emitLwPolyline(
   closed: boolean,
   z: number,
 ): void {
-  // 閉合 LWPOLYLINE (flag 70 = 1) 不重覆輸出與起點重疊的尾點
-  const limit = closed ? points.length - 1 : points.length
+  // 閉合 LWPOLYLINE (flag 70 = 1) 若尾點與起點重疊則不重複輸出；若已無重複尾點則全數輸出
+  let limit = points.length
+  if (closed && limit >= 2) {
+    const first = points[0]
+    const last = points[limit - 1]
+    if (Math.hypot(last.x - first.x, last.y - first.y) <= 1e-6) {
+      limit -= 1
+    }
+  }
+  if (limit < 2) return
   pushPair(out, 0, 'LWPOLYLINE')
   pushPair(out, 8, layer)
   pushPair(out, 90, limit)
@@ -122,17 +142,37 @@ function emitArc(out: string[], layer: string, a: ArcEntity2D, z: number): void 
   pushPair(out, 51, fmtNum(endDeg))
 }
 
+export interface DxfExportOptions {
+  /** 輪廓線條模式：'sharp'（保角精簡折線，預設）、'spline'（平滑簡化 LWPOLYLINE）或 'polyline'（原始折線） */
+  curveMode?: ExportCurveMode
+  /** 平滑強度／簡化公差（單位 mm，預設 0.4） */
+  splineToleranceMm?: number
+  /** 保角精簡折線模式之 RDP 簡化公差（單位 mm，預設 0.08；0 時跳過簡化） */
+  sharpToleranceMm?: number
+}
+
 export interface MultiLayerDxfResult {
   dxf: string
   layerCount: number
   entityCount: number
+  splineCount: number
+  /** 原始直線段總數（供保角精簡模式顯示減點成果） */
+  rawLineCount: number
+  /** 精簡後輸出之直線段總數 */
+  simplifiedLineCount: number
   layerNames: string[]
 }
 
 /**
  * 產生標準多圖層 ASCII DXF 字串（單位：毫米，CRLF 換行）。
  */
-export function buildMultiLayerDxf(inputs: readonly DxfLayerInput[]): MultiLayerDxfResult {
+export function buildMultiLayerDxf(
+  inputs: readonly DxfLayerInput[],
+  options?: DxfExportOptions,
+): MultiLayerDxfResult {
+  const curveMode: ExportCurveMode = options?.curveMode ?? 'sharp'
+  const splineToleranceMm = options?.splineToleranceMm ?? 0.4
+  const sharpToleranceMm = options?.sharpToleranceMm ?? DEFAULT_SHARP_TOLERANCE_MM
   // 確保每個圖層名稱唯一且符合 DXF 規範
   const usedNames = new Set<string>(['0'])
   const resolved: { name: string; color: number; z: number; entities: readonly SectionEntity2D[] }[] = []
@@ -229,11 +269,18 @@ export function buildMultiLayerDxf(inputs: readonly DxfLayerInput[]): MultiLayer
   pushPair(out, 2, 'ENTITIES')
 
   let emittedCount = 0
+  let splineCount = 0
+  let rawLineCount = 0
+  let simplifiedLineCount = 0
   for (const layer of resolved) {
     const lines: LineEntity2D[] = []
     for (const e of layer.entities) {
       if (e.kind === 'line') {
-        lines.push(e)
+        const segLen = Math.hypot(e.x2 - e.x1, e.y2 - e.y1)
+        if (segLen >= 1e-9) rawLineCount++
+        if (curveMode !== 'sharp' || segLen >= MIN_SHARP_EDGE_MM) {
+          lines.push(e)
+        }
       } else if (e.kind === 'circle') {
         emitCircle(out, layer.name, e, layer.z)
         emittedCount++
@@ -243,19 +290,75 @@ export function buildMultiLayerDxf(inputs: readonly DxfLayerInput[]): MultiLayer
       }
     }
 
-    // 連續直線串接成 LWPOLYLINE（帶群組碼 38 高程，閉合迴圈帶 70=1；單獨線段輸出為 LINE）
     const chains = buildLineChains(lines)
-    for (const ch of chains) {
-      if (ch.points.length < 2) continue
-      if (ch.closed && ch.points.length >= 4) {
-        emitLwPolyline(out, layer.name, ch.points, true, layer.z)
-        emittedCount++
-      } else if (!ch.closed && ch.points.length === 2) {
-        emitLine(out, layer.name, ch.points[0].x, ch.points[0].y, ch.points[1].x, ch.points[1].y, layer.z)
-        emittedCount++
-      } else if (ch.points.length >= 3) {
-        emitLwPolyline(out, layer.name, ch.points, false, layer.z)
-        emittedCount++
+    if (curveMode === 'spline') {
+      // 有機弧面件模式（高相容平滑折線）：嚴禁輸出 SPLINE 實體，輸出平滑重採樣後的標準 LWPOLYLINE / LINE
+      for (const ch of chains) {
+        const fitted = fitChainToSmoothPolyline(ch, { toleranceMm: splineToleranceMm })
+        if (!fitted) continue
+        if (fitted.kind === 'line') {
+          emitLine(out, layer.name, fitted.x1, fitted.y1, fitted.x2, fitted.y2, layer.z)
+          emittedCount++
+        } else {
+          emitLwPolyline(out, layer.name, fitted.points, fitted.closed, layer.z)
+          emittedCount++
+          splineCount++
+        }
+      }
+    } else if (curveMode === 'sharp') {
+      // 方正機械件模式：與 IGES 共用同一套「Cyclic RDP ＋ 共線合併 ＋ 小圓角保護」演算法
+      let sumCx = 0
+      let sumCy = 0
+      let closedCount = 0
+      for (const ch of chains) {
+        if (!ch.closed || ch.points.length < 3) continue
+        const c = computeClosedRingCentroid(ch.points)
+        sumCx += c.x
+        sumCy += c.y
+        closedCount++
+      }
+      const layerCentroid: Vec2D | undefined =
+        closedCount > 0 ? { x: sumCx / closedCount, y: sumCy / closedCount } : undefined
+
+      for (const ch of chains) {
+        if (ch.closed) {
+          const ring = simplifyClosedRingSharp(ch.points, sharpToleranceMm, layerCentroid)
+          if (ring.length >= 3) {
+            emitLwPolyline(out, layer.name, ring, true, layer.z)
+            emittedCount++
+            simplifiedLineCount += ring.length
+          } else if (ring.length === 2) {
+            emitLine(out, layer.name, ring[0].x, ring[0].y, ring[1].x, ring[1].y, layer.z)
+            emittedCount++
+            simplifiedLineCount++
+          }
+        } else {
+          const pts = simplifyOpenPolylineSharp(ch.points, sharpToleranceMm)
+          if (pts.length === 2) {
+            emitLine(out, layer.name, pts[0].x, pts[0].y, pts[1].x, pts[1].y, layer.z)
+            emittedCount++
+            simplifiedLineCount++
+          } else if (pts.length >= 3) {
+            emitLwPolyline(out, layer.name, pts, false, layer.z)
+            emittedCount++
+            simplifiedLineCount += pts.length - 1
+          }
+        }
+      }
+    } else {
+      // 原始折線模式：連續直線串接成 LWPOLYLINE（帶群組碼 38 高程，閉合迴圈帶 70=1；單獨線段輸出為 LINE）
+      for (const ch of chains) {
+        if (ch.points.length < 2) continue
+        if (ch.closed && ch.points.length >= 4) {
+          emitLwPolyline(out, layer.name, ch.points, true, layer.z)
+          emittedCount++
+        } else if (!ch.closed && ch.points.length === 2) {
+          emitLine(out, layer.name, ch.points[0].x, ch.points[0].y, ch.points[1].x, ch.points[1].y, layer.z)
+          emittedCount++
+        } else if (ch.points.length >= 3) {
+          emitLwPolyline(out, layer.name, ch.points, false, layer.z)
+          emittedCount++
+        }
       }
     }
   }
@@ -267,6 +370,9 @@ export function buildMultiLayerDxf(inputs: readonly DxfLayerInput[]): MultiLayer
     dxf: `${out.join('\r\n')}\r\n`,
     layerCount: resolved.length,
     entityCount: emittedCount,
+    splineCount,
+    rawLineCount,
+    simplifiedLineCount,
     layerNames: resolved.map((r) => r.name),
   }
 }

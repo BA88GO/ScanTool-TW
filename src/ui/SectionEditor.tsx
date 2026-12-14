@@ -25,13 +25,15 @@ import { InfoDot } from './InfoDot'
 import { NameField, providersFor } from './RefSelect'
 import { tintStyle } from './tint'
 import { zhShadowText, zhWorldPlaneName } from './zhLabels'
+import { displaySectionName, useT } from '../i18n'
 
 /** What a section or a cut can go along, as a select's options: the
  *  coordinate planes, then the elements on offer. */
 export function PlaneRefOptions({ options }: { options: readonly { id: number; name: string }[] }) {
+  const { t } = useT()
   return (
     <>
-      <optgroup label="基準座標平面">
+      <optgroup label={t('coord.sec.coordPlanes')}>
         {WORLD_AXES.map((a) => (
           <option key={a} value={a}>
             {zhWorldPlaneName(worldPlaneName(a))}
@@ -39,7 +41,7 @@ export function PlaneRefOptions({ options }: { options: readonly { id: number; n
         ))}
       </optgroup>
       {options.length > 0 && (
-        <optgroup label="量測元素">
+        <optgroup label={t('coord.sec.elementsGroup')}>
           {options.map((el) => (
             <option key={el.id} value={el.id}>
               {el.name}
@@ -58,6 +60,7 @@ export function SectionEditor({
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const { t, lang } = useT()
   const draft = useStore((s) => s.sectionDraft)
   const elements = useStore((s) => s.elements)
   const sections = useStore((s) => s.sections)
@@ -92,29 +95,33 @@ export function SectionEditor({
 
   const hint = !draft.axis
     ? shadow
-      ? '選擇投影目標平面 — 在 3D 視窗中點擊元素或 XY、YZ、XZ 基準面，或從上方選單挑選。系統將沿該平面法線方向投影掃描件。'
-      : '選擇剖切基準 — 在 3D 視窗中點擊元素或 XY、YZ、XZ 基準面，或從上方選單挑選。切面將垂直於所選元素的方向（平面法線、圓柱／圓錐／直線軸線，或圓的法線）。'
+      ? t('coord.sec.hintNoAxisShadow')
+      : t('coord.sec.hintNoAxisCut')
     : orphan
-      ? '原本參照的剖切基準元素已被刪除，切面將保留在原位。您可使用控制環平移或傾斜，或重新挑選其他元素。'
+      ? t('coord.sec.hintOrphan')
       : shadow
-        ? '沿平面法線方向投影掃描件所得之最大外輪廓（自動填滿內部凹陷），繪製於零件中央。拖曳圓環可從不同角度投影。'
-        : '沿基準方向移動切面 — 拖曳箭頭、輸入偏移距離或直接點擊掃描件指定切面位置；拖曳圓環可傾斜切面，確認後點擊建立。'
+        ? t('coord.sec.hintShadow')
+        : t('coord.sec.hintCut')
 
   return (
     <div className="draftbox" style={{ borderLeftColor: color }} data-test="section-editor">
       <div className="sec-head">
         <span className="dot" style={{ background: color }} />
-        {edited ? `編輯 ${edited.name}` : '新建剖面'}
-        <InfoDot title="剖面與投影輪廓">
+        {edited ? t('coord.sec.editTitle', { name: displaySectionName(edited.name, lang) }) : t('coord.sec.newTitle')}
+        <InfoDot title={t('coord.sec.infoTitle')}>
           <p>
-            剖面是以平面切過掃描件所得的 2D 輪廓，建立後會出現在 <b>2D 測量工作區</b>中，以 1:1 真實尺寸供吸附、擬合與標註。
+            {t('coord.sec.infoP1A')}
+            <b>{t('coord.sec.infoP1B')}</b>
+            {t('coord.sec.infoP1C')}
           </p>
+          <p>{t('coord.sec.infoP2')}</p>
           <p>
-            切面垂直於所選元素的方向（平面法線、圓柱／圓錐／直線軸線或圓法線），或垂直於 XY、YZ、XZ 基準座標平面。輸入偏移距離可沿法向移動切面，直接點擊掃描件則可將切面移至點擊位置。
-          </p>
-          <p>
-            <b>投影輪廓</b>是將整個掃描件沿平面法線投影所得的最大外輪廓，適合製作定位治具、海綿挖槽或收納盒，並可匯出為 DXF。
-            <b>外擴裕度</b>正值為間隙配合、負值為緊配合；轉角小於<b>小於此角度轉圓弧</b>時將自動以相切圓弧平滑化。
+            <b>{t('coord.sec.kindShadow')}</b>
+            {t('coord.sec.infoP3A')}
+            <b>{t('coord.sec.playLabel')}</b>
+            {t('coord.sec.infoP3B')}
+            <b>{t('coord.sec.smoothLabel')}</b>
+            {t('coord.sec.infoP3C')}
           </p>
         </InfoDot>
       </div>
@@ -124,7 +131,7 @@ export function SectionEditor({
       )}
 
       <div className="field">
-        <span id="section-kind-label">類型</span>
+        <span id="section-kind-label">{t('coord.sec.kindLabel')}</span>
         <div className="keys" role="radiogroup" aria-labelledby="section-kind-label">
           {(['cut', 'shadow'] as const).map((k) => (
             <button
@@ -134,37 +141,33 @@ export function SectionEditor({
               aria-checked={kind === k}
               className={kind === k ? 'on' : undefined}
               data-test={`section-kind-${k}`}
-              title={
-                k === 'cut'
-                  ? '以平面直接剖切掃描件取得截面'
-                  : '將整個掃描件沿平面法線投影取得最大外輪廓'
-              }
+              title={k === 'cut' ? t('coord.sec.kindCutTitle') : t('coord.sec.kindShadowTitle')}
               onClick={() => setKind(k)}
             >
-              {k === 'cut' ? '剖面切除' : '投影輪廓'}
+              {k === 'cut' ? t('coord.sec.kindCut') : t('coord.sec.kindShadow')}
             </button>
           ))}
         </div>
       </div>
 
       <label className="field">
-        <span>{shadow ? '投影目標平面' : '剖切基準'}</span>
+        <span>{shadow ? t('coord.sec.refShadow') : t('coord.sec.refCut')}</span>
         <select
           data-test="section-ref"
           value={isRadialRef(draft.ref) ? 'radial' : (draft.ref ?? '')}
           onChange={(e) => setRef(parseRef(e.target.value))}
         >
-          <option value="">{orphan ? '（原元素已刪除）' : '請選擇...'}</option>
+          <option value="">{orphan ? t('coord.sec.refDeleted') : t('coord.common.selectPlaceholder')}</option>
           {/* A plane through an axis is made by command; here it is kept,
               or swapped for one of the others. */}
-          {radial && <option value="radial">{refName ?? '通過軸線'}</option>}
+          {radial && <option value="radial">{refName ?? t('coord.sec.throughAxis')}</option>}
           <PlaneRefOptions options={options} />
         </select>
       </label>
 
       {radial && (
         <label className="field">
-          <span>角度 (°)</span>
+          <span>{t('coord.sec.angleDeg')}</span>
           <input
             type="number"
             step="any"
@@ -192,13 +195,17 @@ export function SectionEditor({
         <label className="field">
           {/* A plane still square to a coordinate axis has a coordinate, not an
               offset: its Z is what the field holds. */}
-          <span>{isWorldAxis(draft.ref) && tilt === 0 ? `${draft.ref.toUpperCase()} (${u.word})` : `偏移距離 (${u.word})`}</span>
+          <span>
+            {isWorldAxis(draft.ref) && tilt === 0
+              ? `${draft.ref.toUpperCase()} (${u.word})`
+              : t('coord.sec.offsetUnit', { unit: u.word })}
+          </span>
           <input
             type="number"
             step="any"
             data-test="section-offset"
             disabled={!draft.axis}
-            title="切面沿法線方向的位置"
+            title={t('coord.sec.offsetTitle')}
             // Re-keyed on the value, so a grip dragged in the viewport types
             // itself into the field.
             key={shownOffset}
@@ -220,12 +227,12 @@ export function SectionEditor({
       {shadow && (
         <>
           <label className="field">
-            <span>外擴裕度 ({u.word})</span>
+            <span>{t('coord.sec.playUnit', { unit: u.word })}</span>
             <input
               type="number"
               step="any"
               data-test="section-play"
-              title="輪廓向外擴張的距離：正值為間隙配合，負值為緊配合"
+              title={t('coord.sec.playTitle')}
               key={`play-${shownLen(params.play)}`}
               defaultValue={shownLen(params.play)}
               onBlur={(e) => {
@@ -239,13 +246,13 @@ export function SectionEditor({
             />
           </label>
           <label className="field">
-            <span>擬合公差 ({u.word})</span>
+            <span>{t('coord.sec.tolUnit', { unit: u.word })}</span>
             <input
               type="number"
               step="any"
               min="0"
               data-test="section-tolerance"
-              title="直線與圓弧貼合投影輪廓的精細公差"
+              title={t('coord.sec.tolTitle')}
               key={`tol-${shownLen(params.tolerance)}`}
               defaultValue={shownLen(params.tolerance)}
               onBlur={(e) => {
@@ -259,14 +266,14 @@ export function SectionEditor({
             />
           </label>
           <label className="field">
-            <span>小於此角度轉圓弧 (°)</span>
+            <span>{t('coord.sec.smoothUnit')}</span>
             <input
               type="number"
               step="any"
               min="0"
               max="180"
               data-test="section-smooth"
-              title="轉折角度小於此值的轉角會自動轉為相切圓弧；設為 0 則保留所有銳角"
+              title={t('coord.sec.smoothTitle')}
               key={`smooth-${params.smoothDeg}`}
               defaultValue={params.smoothDeg}
               onBlur={(e) => {
@@ -286,8 +293,8 @@ export function SectionEditor({
               checked={params.extrude}
               onChange={(e) => setShadow({ extrude: e.target.checked })}
             />
-            <span title="沿平面法向拉伸為與零件同高的實體方塊，並可於匯出 STEP 時作為實體輸出">
-              自動拉伸至零件厚度
+            <span title={t('coord.sec.extrudeTitle')}>
+              {t('coord.sec.extrudeLabel')}
             </span>
           </label>
         </>
@@ -295,17 +302,17 @@ export function SectionEditor({
 
       {tilt > 0 && (
         <div className="field">
-          <span>傾斜角</span>
+          <span>{t('coord.sec.tiltLabel')}</span>
           <span className="tilt" data-test="section-tilt">
-            {tilt.toFixed(1)}°{refName ? ` 偏離 ${refName}` : ''}
+            {tilt.toFixed(1)}°{refName ? t('coord.sec.tiltOff', { ref: refName }) : ''}
             {draft.ref !== null && (
               <button
                 type="button"
                 data-test="section-square"
-                title="將切面歸正回與原基準垂直"
+                title={t('coord.sec.squareTitle')}
                 onClick={() => setRef(draft.ref)}
               >
-                歸正
+                {t('coord.sec.square')}
               </button>
             )}
           </span>
@@ -318,10 +325,14 @@ export function SectionEditor({
 
       <div className="dro">
         <div className="dro-label">
-          <span>{shadow ? '投影輪廓' : '剖面切除'}</span>
+          <span>{shadow ? t('coord.sec.kindShadow') : t('coord.sec.kindCut')}</span>
           {shadow
             ? words && <span data-test="section-band">{zhShadowText(words.band)}</span>
-            : summary && <span data-test="section-points">{summary.points.toLocaleString('en-US')} 點</span>}
+            : summary && (
+                <span data-test="section-points">
+                  {t('coord.sec.pointCount', { count: summary.points.toLocaleString('en-US') })}
+                </span>
+              )}
         </div>
         <div
           className={
@@ -332,15 +343,15 @@ export function SectionEditor({
           data-test="section-status"
         >
           {draft.status === 'empty' && (
-            <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>尚未選取元素</b>
+            <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>{t('coord.sec.noElement')}</b>
           )}
           {draft.status === 'slicing' && (
             <b>
               <span className="spinner" />
-              {shadow ? '投影運算中...' : '剖切運算中...'}
+              {shadow ? t('coord.sec.projecting') : t('coord.sec.slicing')}
             </b>
           )}
-          {draft.status === 'failed' && <b>{draft.message ?? '運算失敗'}</b>}
+          {draft.status === 'failed' && <b>{draft.message ?? t('coord.sec.failed')}</b>}
           {draft.status === 'ready' &&
             (shadow && words && summary && summary.chains > 0 ? (
               <b className="tinted" style={tintStyle(color, { fontSize: 13 })} data-test="section-shadow-readout">
@@ -348,22 +359,25 @@ export function SectionEditor({
               </b>
             ) : summary && summary.chains > 0 ? (
               <b className="tinted" style={tintStyle(color, { fontSize: 13 })}>
-                {summary.chains} 條連續輪廓線
+                {t('coord.sec.chains', { count: summary.chains })}
               </b>
             ) : (
               <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>
-                {shadow ? '掃描件在此平面上無投影輪廓' : '切面未與掃描件相交'}
+                {shadow ? t('coord.sec.emptyShadow') : t('coord.sec.emptyCut')}
               </b>
             ))}
         </div>
         {shape?.widened && draft.status === 'ready' && (
           <p className="hint" data-test="section-shadow-cell">
-            零件尺寸較大，改以 {len.fmt(shape.cell, 2)} 網格追蹤（原為 {len.fmt(shape.tolerance / 2, 2)}）：窄於此寬度的特徵可能會閉合。
+            {t('coord.sec.widenedNote', {
+              cell: len.fmt(shape.cell, 2),
+              orig: len.fmt(shape.tolerance / 2, 2),
+            })}
           </p>
         )}
         {shape && params.extrude && draft.status === 'ready' && shape.loops.length > 0 && (
           <p className="hint" data-test="section-extrude-height">
-            已建立高度 {len.fmt(shape.extent.max - shape.extent.min, 2)} 的拉伸實體（涵蓋零件最低至最高點），匯出 STEP（實體與曲面）時將一併輸出。
+            {t('coord.sec.extrudeHeightNote', { height: len.fmt(shape.extent.max - shape.extent.min, 2) })}
           </p>
         )}
       </div>
@@ -374,11 +388,11 @@ export function SectionEditor({
         disabled={!ready}
         onClick={onConfirm}
       >
-        {edited ? '儲存變更' : '建立剖面'}
+        {edited ? t('coord.sec.saveChanges') : t('coord.sec.createSection')}
       </button>
       <div className="toolrow">
         <button data-test="cancel-section" onClick={onCancel}>
-          取消
+          {t('coord.common.cancel')}
         </button>
       </div>
     </div>

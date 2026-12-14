@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import * as THREE from 'three'
 import { manualRigid } from '../core/alignment'
 import { identityRigid, rigidCompose, rigidToColumnMajor, type Rigid } from '../core/deviation/rigid'
+import { useT } from '../i18n'
 import { usePrefs } from '../state/prefsStore'
 import { useShell } from '../state/shellStore'
 import { useStore } from '../state/store'
@@ -43,12 +44,12 @@ const AXIS_COLOR: Record<RotateAxis, { base: number; hover: number; hex: string 
   Z: { base: 0x3b82f6, hover: 0x60a5fa, hex: '#3B82F6' },
 }
 
-const SNAP_OPTIONS: readonly { value: SnapStep; label: string }[] = [
+const SNAP_OPTIONS: readonly { value: SnapStep; label?: string; labelKey?: string }[] = [
   { value: 90, label: '90°' },
   { value: 15, label: '15°' },
   { value: 5, label: '5°' },
   { value: 1, label: '1°' },
-  { value: 0, label: '自由' },
+  { value: 0, labelKey: 'wiz.rotate.snapFree' },
 ]
 
 /**
@@ -548,9 +549,9 @@ class RotateGizmoLayer implements SceneLayer, RotateGizmoController {
     const sx = (this.scratchProj.x * 0.5 + 0.5) * rect.width
     const sy = (-this.scratchProj.y * 0.5 + 0.5) * rect.height
 
-    // 限制在視口安全範圍內，避免被頂部／底部懸浮列或邊緣截斷
+    // 限制在視口安全範圍內，避免被頂部四步驟列／吸附列、底部懸浮列或邊緣截斷
     const x = Math.max(58, Math.min(rect.width - 58, sx))
-    const y = Math.max(76, Math.min(rect.height - 84, sy))
+    const y = Math.max(118, Math.min(rect.height - 84, sy))
     store.setLabelPos({ x, y, visible: true })
   }
 
@@ -881,6 +882,7 @@ export interface RotateGizmoOverlayProps {
 }
 
 export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverlayProps) {
+  const { t } = useT()
   const layerRef = useRef<RotateGizmoLayer | null>(null)
   const angleInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -1009,8 +1011,8 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
     <div className="rot-gizmo-overlay" data-test="rotate-gizmo-overlay">
       {/* 畫布正上方：吸附步進膠囊列 ＋ 選中軸向提示 */}
       <div className="rot-gizmo-top" data-test="rotate-gizmo-topbar">
-        <div className="rot-gizmo-snap-group" role="group" aria-label="旋轉吸附步進">
-          <span className="rot-gizmo-label">吸附步進</span>
+        <div className="rot-gizmo-snap-group" role="group" aria-label={t('wiz.rotate.snapGroupAria')}>
+          <span className="rot-gizmo-label">{t('wiz.rotate.snapLabel')}</span>
           <div className="rot-gizmo-segs">
             {SNAP_OPTIONS.map((opt) => (
               <button
@@ -1021,7 +1023,7 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
                 disabled={committing}
                 onClick={() => setSnapStep(opt.value)}
               >
-                {opt.label}
+                {opt.labelKey ? t(opt.labelKey) : opt.label}
               </button>
             ))}
           </div>
@@ -1038,13 +1040,17 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
                 aria-hidden="true"
               />
               <span className="rot-gizmo-axis-text">
-                {shownAxis} 軸{activeAxis === shownAxis ? ` ${formatAngle(activeDeg)}` : '（拖曳旋轉）'}
+                {activeAxis === shownAxis
+                  ? t('wiz.rotate.axisAngle', { axis: shownAxis, angle: formatAngle(activeDeg) })
+                  : t('wiz.rotate.axisDragHint', { axis: shownAxis })}
               </span>
             </>
           ) : (
-            <span className="rot-gizmo-axis-text dim">左鍵拖曳紅／綠／藍圓環旋轉 · 右鍵轉視角</span>
+            <span className="rot-gizmo-axis-text dim">
+              {t('wiz.rotate.ringHint')}
+            </span>
           )}
-          {shiftFree && <span className="rot-gizmo-shift-tag">Shift 自由微調</span>}
+          {shiftFree && <span className="rot-gizmo-shift-tag">{t('wiz.rotate.shiftFreeTag')}</span>}
         </div>
       </div>
 
@@ -1099,7 +1105,7 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
               style={{ borderColor: AXIS_COLOR[activeAxis].hex }}
               data-test="rotate-angle-button"
               onClick={startInlineEdit}
-              title="點擊直接輸入精確旋轉角度（按 Enter 立即更新預覽）"
+              title={t('wiz.rotate.angleBtnTitle')}
             >
               <span
                 className="rot-gizmo-axis-dot"
@@ -1120,9 +1126,9 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
           data-test="rotate-gizmo-cancel"
           disabled={committing}
           onClick={handleCancel}
-          title="取消本次旋轉並還原模型姿態（快捷鍵 Esc）"
+          title={t('wiz.rotate.cancelTitle')}
         >
-          取消 (Esc)
+          {t('wiz.rotate.cancel')}
         </button>
         <button
           type="button"
@@ -1130,17 +1136,17 @@ export function RotateGizmoOverlay({ sceneRef, onApplyManual }: RotateGizmoOverl
           data-test="rotate-gizmo-confirm"
           disabled={committing}
           onClick={() => void handleConfirm()}
-          title="套用旋轉角度至模型並更新座標系（快捷鍵 Enter）"
+          title={t('wiz.rotate.confirmTitle')}
         >
           {committing ? (
             <>
               <span className="spinner" />
-              套用旋轉中…
+              {t('wiz.rotate.applying')}
             </>
           ) : hasChanges ? (
-            '已完成 (Enter)'
+            t('wiz.rotate.done')
           ) : (
-            '已完成 (Enter)'
+            t('wiz.rotate.done')
           )}
         </button>
       </div>

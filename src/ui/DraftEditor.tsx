@@ -26,7 +26,6 @@ import { NameField, providersFor, RefSelect } from './RefSelect'
 import { tintStyle } from './tint'
 import { useLength } from '../app/useUnits'
 import {
-  SIGMA_LABELS_ZH,
   zhElementLabel,
   zhElementNoun,
   zhFitDetail,
@@ -35,6 +34,7 @@ import {
   zhParamLabel,
   zhSlotLabel,
 } from './zhLabels'
+import { useT } from '../i18n'
 
 export function DraftEditor({
   onSelectMode,
@@ -61,6 +61,7 @@ export function DraftEditor({
    *  draft — from its seed plane, or from the scan's principal planes. */
   onFindSymmetry: () => void
 }) {
+  const { t } = useT()
   const busy = useStore((s) => s.busy)
   const elements = useStore((s) => s.elements)
   const sections = useStore((s) => s.sections)
@@ -76,6 +77,8 @@ export function DraftEditor({
   const len = useLength()
   const setDraftSeed = useStore((s) => s.setDraftSeed)
   const selectMode = useStore((s) => s.selectMode)
+  const continuousCreate = useStore((s) => s.continuousCreate)
+  const setContinuousCreate = useStore((s) => s.setContinuousCreate)
   // The marking itself is the shared tool set (markStore / MarkTools); the
   // panel only needs to know how much surface it has taken.
   const markGesture = useMark((s) => s.gesture)
@@ -105,26 +108,30 @@ export function DraftEditor({
     draft !== null && method !== null && takesSurface(method) && selectMode === 'paint'
   // What the brush is being dragged over: the feature itself for a fit, the
   // part of the scan a search may use for a construction.
-  const nounZh = draftKind ? zhElementNoun(draftKind.noun) : '表面'
-  const marked = method?.mode === 'fit' ? nounZh : '搜尋範圍表面'
+  const noun = draftKind ? zhElementNoun(draftKind.noun) : t('ui.draft.surface')
+  const marked = method?.mode === 'fit' ? noun : t('ui.draft.searchSurface')
+  const remainingPicks = method ? (method.minPicks ?? 1) - (draft?.picks.length ?? 0) : 0
   const pickHint =
     !draft || !draftKind || !method
       ? ''
       : paintingSurface
         ? markGesture === null
-          ? `請從上方選取標記工具，再拖曳塗抹${marked}。`
+          ? t('ui.draft.hintPickTool', { marked })
           : paintCount === 0
-            ? `拖曳塗抹${marked}以標記區域。`
-            : '繼續塗抹可增加區域；右鍵拖曳可擦除。'
+            ? t('ui.draft.hintDragMark', { marked })
+            : t('ui.draft.hintKeepMarking')
         : draft.picks.length === 0 && draft.status !== 'ready'
           ? zhMethodHint(method.hint)
           : method.mode === 'pick'
             ? draft.kind === 'point'
-              ? `再次點擊可移動點位，或直接${edited ? '儲存變更' : '建立'}。`
+              ? t(edited ? 'ui.draft.hintMovePointSave' : 'ui.draft.hintMovePointCreate')
               : draft.picks.length < (method.minPicks ?? 1)
-                ? `還需選取 ${(method.minPicks ?? 1) - draft.picks.length} 點 — 請均勻分佈於${nounZh}上。`
-                : `可繼續取點提升擬合精度，或直接${edited ? '儲存變更' : '建立'}。`
-            : `若${nounZh}分成多個不相連區域，可再多點幾處合併擬合。`
+                ? t(remainingPicks === 1 ? 'ui.draft.hintMorePointsOne' : 'ui.draft.hintMorePointsMany', {
+                    count: remainingPicks,
+                    noun,
+                  })
+                : t(edited ? 'ui.draft.hintRefineSave' : 'ui.draft.hintRefineCreate')
+            : t('ui.draft.hintSplitPatches', { noun })
 
   if (draft === null) return null
 
@@ -134,7 +141,7 @@ export function DraftEditor({
         <div className="draftbox" style={{ borderLeftColor: draftColor }}>
           <div className="sec-head">
             <span className="dot" style={{ background: draftColor }} />
-            {edited ? `編輯 ${edited.name}` : `新建${nounZh}`}
+            {edited ? t('ui.draft.editHead', { name: edited.name }) : t('ui.draft.newHead', { noun })}
           </div>
 
           {draft.editId !== undefined && (
@@ -148,23 +155,23 @@ export function DraftEditor({
           {edited && unlinkedSource(edited) && (
             <>
               <p className="hint" data-test="linked-note">
-                已關聯：由下方來源元素建構而成，來源變動時會自動重新計算。
+                {t('ui.draft.linkedNote')}
               </p>
               <button
                 type="button"
                 className="block"
                 data-test="unlink-element"
-                title="解除與來源元素的關聯，將目前座標固定為獨立元素，來源變動或刪除時不再受影響"
+                title={t('ui.draft.unlinkTitle')}
                 onClick={() => unlinkElement(edited.id)}
               >
-                解除與來源元素的關聯
+                {t('ui.draft.unlinkBtn')}
               </button>
             </>
           )}
 
           {kindMethods.length > 1 && (
             <label className="field">
-              <span>建立方式</span>
+              <span>{t('ui.draft.createdMethod')}</span>
               <select
                 data-test="draft-method"
                 value={draft.method}
@@ -182,16 +189,16 @@ export function DraftEditor({
           {method.mode === 'fit' && (
             <label className="field">
               <span>
-                選取表面
-                <InfoDot title="擬合表面選取方式">
+                {t('ui.draft.surfaceLabel')}
+                <InfoDot title={t('ui.draft.surfaceInfoTitle')}>
                   <p>
-                    <b>點擊自動擴展：</b>點擊特徵表面一次，系統會自動向外擴展選取平順區域，速度快且適用大多數情境。
+                    <b>{t('ui.draft.surfaceAutoBold')}</b>{t('ui.draft.surfaceAutoDesc')}
                   </p>
                   <p>
-                    <b>手動標記表面：</b>使用框選、圓形筆刷或套索精準框出目標三角形，適合處理圓角相連、雜訊較多或只需局部擬合的區域。
+                    <b>{t('ui.draft.surfacePaintBold')}</b>{t('ui.draft.surfacePaintDesc')}
                   </p>
                   <p>
-                    啟用工具後，左鍵拖曳標記、右鍵拖曳擦除；按 <b>導覽</b> 或 Esc 可切回視角操作，按住 Shift 拖曳可隨時旋轉視角。
+                    {t('ui.draft.surfaceNavBefore')}<b>{t('ui.draft.surfaceNavBold')}</b>{t('ui.draft.surfaceNavAfter')}
                   </p>
                 </InfoDot>
               </span>
@@ -200,8 +207,8 @@ export function DraftEditor({
                 value={selectMode}
                 onChange={(e) => onSelectMode(e.target.value as SelectMode)}
               >
-                <option value="auto">點擊自動擴展</option>
-                <option value="paint">手動標記表面</option>
+                <option value="auto">{t('ui.draft.selectAuto')}</option>
+                <option value="paint">{t('ui.draft.selectPaint')}</option>
               </select>
             </label>
           )}
@@ -209,13 +216,13 @@ export function DraftEditor({
           {method.mode === 'construct' && method.surface && (
             <label className="field">
               <span>
-                搜尋範圍
-                <InfoDot title="搜尋範圍設定">
+                {t('ui.draft.searchOnLabel')}
+                <InfoDot title={t('ui.draft.searchOnInfoTitle')}>
                   <p>
-                    <b>整個掃描件：</b>使用零件全部三角形進行搜尋，適合乾淨無夾具的掃描件。
+                    <b>{t('ui.draft.searchWholeBold')}</b>{t('ui.draft.searchWholeDesc')}
                   </p>
                   <p>
-                    <b>手動標記區域：</b>僅針對標記的區域進行搜尋，可排除夾具、刻印字樣或掃描破洞干擾。
+                    <b>{t('ui.draft.searchMarkedBold')}</b>{t('ui.draft.searchMarkedDesc')}
                   </p>
                 </InfoDot>
               </span>
@@ -224,8 +231,8 @@ export function DraftEditor({
                 value={selectMode}
                 onChange={(e) => onSelectMode(e.target.value as SelectMode)}
               >
-                <option value="auto">整個掃描件</option>
-                <option value="paint">手動標記區域</option>
+                <option value="auto">{t('ui.draft.searchWhole')}</option>
+                <option value="paint">{t('ui.draft.searchMarked')}</option>
               </select>
             </label>
           )}
@@ -233,7 +240,7 @@ export function DraftEditor({
           {paintingSurface && (
             <MarkTools
               showCount={false}
-              escapeNote="再按一次 Esc 將放棄目前草稿（標記區域仍會暫存於還原按鈕中，直到下次新建元素）。"
+              escapeNote={t('ui.draft.escapeNote')}
               onClear={onClearPaint}
             />
           )}
@@ -244,7 +251,7 @@ export function DraftEditor({
               {method.id === 'plane-symmetry' && (
                 <>
                   <RefSelect
-                    label="種子平面（選填）"
+                    label={t('ui.draft.seedPlaneLabel')}
                     options={[...BASE_PLANE_SEEDS, ...providersFor(['plane'], refPool, blocked)]}
                     value={draft.seed ?? null}
                     testId="draft-seed"
@@ -255,9 +262,9 @@ export function DraftEditor({
                     data-test="find-symmetry"
                     disabled={busy || draft.status === 'fitting'}
                     onClick={onFindSymmetry}
-                    title="以種子平面或主軸平面鏡像掃描件並擬合重合，找出零件的對稱平面"
+                    title={t('ui.draft.findSymmetryTitle')}
                   >
-                    {draft.status === 'ready' ? '重新搜尋' : '搜尋對稱平面'}
+                    {draft.status === 'ready' ? t('ui.draft.findSymmetryAgain') : t('ui.draft.findSymmetry')}
                   </button>
                 </>
               )}
@@ -312,15 +319,21 @@ export function DraftEditor({
 
           <div className="dro">
             <div className="dro-label">
-              <span>預覽</span>
+              <span>{t('ui.draft.preview')}</span>
               {paintingSurface ? (
                 <span data-test="paint-count">
-                  已標記 {paintCount.toLocaleString('en-US')} 點
+                  {t(paintCount === 1 ? 'ui.draft.markedPointsOne' : 'ui.draft.markedPoints', {
+                    count: paintCount.toLocaleString('en-US'),
+                  })}
                 </span>
               ) : (
                 method.mode !== 'construct' && (
                   <span>
-                    {draft.picks.length === 0 ? '尚未選取點' : `已選取 ${draft.picks.length} 點`}
+                    {draft.picks.length === 0
+                      ? t('ui.draft.picksNone')
+                      : t(draft.picks.length === 1 ? 'ui.draft.picksOne' : 'ui.draft.picksMany', {
+                          count: draft.picks.length,
+                        })}
                   </span>
                 )
               )}
@@ -340,21 +353,24 @@ export function DraftEditor({
               {draft.status === 'empty' && (
                 <b style={{ fontSize: 12, fontWeight: 400, color: 'var(--dim)' }}>
                   {method.mode === 'construct'
-                    ? '尚未完成設定'
+                    ? t('ui.draft.statusIncomplete')
                     : paintingSurface
-                      ? '尚未標記區域'
+                      ? t('ui.draft.statusNothingMarked')
                       : draft.picks.length > 0
-                        ? `已選取 ${draft.picks.length} / ${method.minPicks ?? 1} 點`
-                        : '尚未選取點'}
+                        ? t('ui.draft.statusPicksProgress', {
+                            picked: draft.picks.length,
+                            total: method.minPicks ?? 1,
+                          })
+                        : t('ui.draft.statusNoPicks')}
                 </b>
               )}
               {draft.status === 'fitting' && (
                 <b>
                   <span className="spinner" />
-                  擬合運算中...
+                  {t('ui.draft.statusFitting')}
                 </b>
               )}
-              {draft.status === 'failed' && <b>{draft.message ?? '擬合失敗'}</b>}
+              {draft.status === 'failed' && <b>{draft.message ?? t('ui.draft.statusFailed')}</b>}
               {draft.status === 'ready' &&
                 (() => {
                   const primary = formatPrimary(shownFit!, len.units)
@@ -394,16 +410,30 @@ export function DraftEditor({
             disabled={draft.status !== 'ready'}
             onClick={onConfirmDraft}
           >
-            {edited ? '儲存變更' : `建立${nounZh}`}
+            {edited ? t('ui.draft.saveChanges') : t('ui.draft.createKind', { noun })}
           </button>
+          {!edited && (
+            <label
+              className="continuous-create-toggle"
+              data-test="continuous-create"
+              title={t('ui.draft.continuousTitle')}
+            >
+              <input
+                type="checkbox"
+                checked={continuousCreate}
+                onChange={(e) => setContinuousCreate(e.target.checked)}
+              />
+              <span>{t('ui.draft.continuousLabel')}</span>
+            </label>
+          )}
           <div className="toolrow">
             {method.mode !== 'construct' && !paintingSurface && (
               <button disabled={draft.picks.length === 0} onClick={onUndoPick}>
-                復原上一點
+                {t('ui.draft.undoPoint')}
               </button>
             )}
             <button data-test="cancel-draft" onClick={onCancelDraft}>
-              取消
+              {t('ui.draft.cancel')}
             </button>
           </div>
         </div>
@@ -416,27 +446,27 @@ export function DraftEditor({
       {draft && method?.mode === 'fit' && (
         <div className="group">
           <div className="g-label">
-            <span>擬合設定 — {edited ? edited.name : nounZh}</span>
+            <span>
+              {edited
+                ? t('ui.draft.fittingEdited', { name: edited.name })
+                : t('ui.draft.fittingKind', { noun })}
+            </span>
           </div>
           <label className="field">
-            <span>演算法</span>
+            <span>{t('ui.draft.algorithm')}</span>
             <select value={draft.settings.method} disabled>
-              <option value="gaussian">高斯最佳擬合</option>
+              <option value="gaussian">{t('ui.draft.gaussian')}</option>
             </select>
           </label>
           <label className="field">
             <span>
-              採用點範圍
-              <InfoDot title="採用點範圍（離群值濾除）">
+              {t('ui.draft.usedPoints')}
+              <InfoDot title={t('ui.draft.usedPointsInfoTitle')}>
+                <p>{t('ui.draft.usedPointsInfo1')}</p>
                 <p>
-                  每個元素皆以高斯最小平方最佳擬合計算。
+                  {t('ui.draft.usedPointsInfo2Before')}<i>{t('ui.draft.usedPointsInfo2Em')}</i>{t('ui.draft.usedPointsInfo2After')}
                 </p>
-                <p>
-                  此設定決定離群值截斷標準：距離初次擬合結果超過指定標準差倍數（σ）的噪點將被剔除並重新擬合，可避免掃描雜訊或邊緣毛刺影響精度。選擇<i>全部點</i>則不剔除任何點。
-                </p>
-                <p>
-                  此設定僅套用於目前元素，不會影響其他已建立的元素。
-                </p>
+                <p>{t('ui.draft.usedPointsInfo3')}</p>
               </InfoDot>
             </span>
             <select
@@ -447,7 +477,7 @@ export function DraftEditor({
             >
               {([3, 2, 1, 0] as SigmaPreset[]).map((k) => (
                 <option key={k} value={k}>
-                  {SIGMA_LABELS_ZH[k]}
+                  {t(`ui.draft.sigma${k}`)}
                 </option>
               ))}
             </select>

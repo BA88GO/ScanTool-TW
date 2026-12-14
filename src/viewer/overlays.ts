@@ -274,7 +274,12 @@ export class Overlays {
    *  CSS, are not the theme's to touch. */
   private accents: ViewTheme['accents'] = DEFAULT_THEME.accents
   private highlightIds = new Set<number>()
+  private selectedOrder = new Map<number, number>()
+  private hoveredId: number | null = null
+  private elementLabels = new Map<number, HTMLElement>()
   private lastOverlayElements: OverlayElement[] = []
+  onElementLabelClick: ((id: number, clientX: number, clientY: number, additive: boolean) => void) | null = null
+  onElementLabelHover: ((id: number | null) => void) | null = null
   private previewShape: THREE.Mesh | null = null
   private previewBrushing = false
   /** The ends of the ghost, drawn apart from its body: a ghost is translucent
@@ -373,6 +378,7 @@ export class Overlays {
     this.overlayGroup.clear()
     this.overlayPickables = []
     this.shellMaterials.clear()
+    this.elementLabels.clear()
     this.overlayGroup.visible = visible
     this.selectionGroup.visible = true
     this.previewGroup.visible = true
@@ -435,6 +441,37 @@ export class Overlays {
       }
 
       const label = pinLabel('element-label', el.name, el.value ?? pinValue(el.fit), el.color)
+      const labelEl = label.element
+      labelEl.dataset.elementId = String(el.id)
+      const titleEl = labelEl.querySelector('.label-title')
+      if (titleEl) {
+        const badge = document.createElement('span')
+        badge.className = 'label-badge'
+        titleEl.append(badge)
+      }
+      let downPos: { x: number; y: number } | null = null
+      labelEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return
+        downPos = { x: e.clientX, y: e.clientY }
+      })
+      labelEl.addEventListener('pointerup', (e) => {
+        if (e.button !== 0 || !downPos) return
+        const dx = e.clientX - downPos.x
+        const dy = e.clientY - downPos.y
+        downPos = null
+        if (dx * dx + dy * dy <= 25) {
+          e.stopPropagation()
+          this.onElementLabelClick?.(el.id, e.clientX, e.clientY, e.ctrlKey || e.metaKey)
+        }
+      })
+      labelEl.addEventListener('pointerenter', () => {
+        this.onElementLabelHover?.(el.id)
+      })
+      labelEl.addEventListener('pointerleave', () => {
+        downPos = null
+        this.onElementLabelHover?.(null)
+      })
+      this.elementLabels.set(el.id, labelEl)
       this.placeLabel(label, el.fit.center, el.fit)
       this.overlayGroup.add(label)
       this.overlayCleanup.push(() => label.element.remove())
@@ -456,6 +493,7 @@ export class Overlays {
 
     for (const a of angles) this.addAngle(a)
     for (const t of tags) this.addTag(t)
+    this.applyLabelStates()
     this.rebuildSelectionOutlines()
     return true
   }
@@ -584,18 +622,50 @@ export class Overlays {
 
   /** Make the given elements read as selected: their translucent shells get
    *  denser, glow in their own colour, and wear a white stroke. */
-  setHighlightedElements(ids: readonly number[]): void {
+  setHighlightedElements(
+    ids: readonly number[],
+    selectedIds?: readonly number[],
+    hoveredId?: number | null,
+  ): void {
     this.highlightIds = new Set(ids)
+    this.selectedOrder = new Map((selectedIds ?? []).map((id, i) => [id, i + 1]))
+    this.hoveredId = hoveredId ?? null
     for (const [id, entry] of this.shellMaterials) this.applyHighlight(id, entry)
+    this.applyLabelStates()
     this.rebuildSelectionOutlines()
     this.ctx.invalidate()
   }
 
+  private applyLabelStates(): void {
+    for (const [id, div] of this.elementLabels) {
+      const order = this.selectedOrder.get(id)
+      const isSelected = order !== undefined
+      const isHovered = !isSelected && (this.hoveredId === id || this.highlightIds.has(id))
+      div.classList.toggle('is-selected', isSelected)
+      div.classList.toggle('is-hovered', isHovered)
+      const badge = div.querySelector('.label-badge')
+      if (badge) {
+        badge.textContent = isSelected ? String(order) : ''
+      }
+    }
+  }
+
   private applyHighlight(id: number, entry: { material: THREE.MeshStandardMaterial; color: string }): void {
-    const on = this.highlightIds.has(id)
-    entry.material.opacity = on ? 0.55 : 0.3
-    entry.material.emissive.set(on ? entry.color : 0x000000)
-    entry.material.emissiveIntensity = 0.45
+    const isSelected = this.selectedOrder.has(id)
+    const isHovered = this.hoveredId === id || this.highlightIds.has(id)
+    if (isSelected) {
+      entry.material.opacity = 0.72
+      entry.material.emissive.set(entry.color)
+      entry.material.emissiveIntensity = 0.65
+    } else if (isHovered) {
+      entry.material.opacity = 0.48
+      entry.material.emissive.set(entry.color)
+      entry.material.emissiveIntensity = 0.35
+    } else {
+      entry.material.opacity = 0.3
+      entry.material.emissive.set(0x000000)
+      entry.material.emissiveIntensity = 0
+    }
   }
 
   private rebuildSelectionOutlines(): void {

@@ -130,15 +130,18 @@ export class SketchOverlay {
     border.computeLineDistances()
     border.renderOrder = 6
     this.hintGroup.add(border)
-    const label = pinLabel('element-label', name, '', color)
-    label.position.copy(centre)
-    this.hintGroup.add(label)
+    let label: ReturnType<typeof pinLabel> | null = null
+    if (name) {
+      label = pinLabel('element-label', name, '', color)
+      label.position.copy(centre)
+      this.hintGroup.add(label)
+    }
     this.hintCleanup.push(() => {
       letGo()
       sheetMat.dispose()
       geo.dispose()
       mat.dispose()
-      label.element.remove()
+      label?.element.remove()
     })
     this.ctx.invalidate()
   }

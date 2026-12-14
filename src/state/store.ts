@@ -16,8 +16,10 @@ import {
 } from '../core/elements/construct'
 import type { Dimension, DimensionFamily, Limit, SphereAnchor } from '../core/dimensions'
 import {
+  DIMENSION_TYPES,
   assignDimensionRefs,
   dimensionTypeInfo,
+  evaluateDimension,
   resolveDimensionType,
   selectionFits,
   stemKey,
@@ -130,6 +132,10 @@ interface AppState {
   discarded: Draft | null
   dimensions: Dimension[]
   dimDraft: DimensionDraft | null
+  /** Whether the optional nominal/tolerance fields in the dimension form are expanded. */
+  dimLimitOpen: boolean
+  /** Element IDs selected in general browsing mode for quick dimensioning (max 2). */
+  quickSelectIds: number[]
   alignDraft: AlignDraft | null
   /** The scan cut with planes, for the 2D workspace — see Section. */
   sections: Section[]
@@ -164,6 +170,8 @@ interface AppState {
    *  uses the shared tools in markStore, the same ones the deviation
    *  workspace's local fine fit is marked with. */
   selectMode: SelectMode
+  /** Whether creating an element keeps the tool active for the next one (default false: auto-exit). */
+  continuousCreate: boolean
   /** The name tags and readouts on the part in 3D Measure — in the menu of
    *  the view bar's Elements key. */
   showLabels: boolean
@@ -398,9 +406,20 @@ interface AppState {
    *  fills the next slot, switching the dimension type if the element's role
    *  does not fit the current one. Clicking a selected element deselects it. */
   selectDimensionElement: (id: number) => void
+  /** Smart dimension pick: selects the element and auto-commits when the 2nd
+   *  valid reference is picked while the nominal/tolerance section is collapsed. */
+  smartSelectDimensionElement: (id: number) => void
+  /** One-click diameter dimension for a single selected circle/cylinder/sphere. */
+  quickCommitDiameter: (id: number) => void
+  quickCommitDimension: (type: Dimension['type'], refs: number[]) => void
+  toggleQuickSelect: (id: number, additive: boolean) => void
+  clearQuickSelect: () => void
+  setDimLimitOpen: (open: boolean) => void
   setDimensionAnchor: (anchor: SphereAnchor) => void
   /** The limit the value is held to; undefined takes it off. */
   setDimensionLimit: (limit: Limit | undefined) => void
+  /** Update an existing dimension's limit directly without opening the draft editor. */
+  setDimensionItemLimit: (id: number, limit: Limit | undefined) => void
   /** The basic angle of an angularity. */
   setDimensionBasic: (basic: number | undefined) => void
   beginDimensionPick: (slot: number) => void
@@ -420,6 +439,7 @@ interface AppState {
    *  on. Like the cut-off, the re-fit is the caller's. */
   setDraftKnownDiameter: (mm: number | undefined) => void
   setSelectMode: (mode: SelectMode) => void
+  setContinuousCreate: (on: boolean) => void
   setShowLabels: (v: boolean) => void
   /** The pointer over a row of the list, or off it (null). */
   setPeek: (peek: { kind: 'element' | 'section'; id: number } | null) => void
@@ -454,14 +474,6 @@ const storedNavScheme = (): string => {
     return schemeById(localStorage.getItem(NAV_SCHEME_KEY)).id
   } catch {
     return SCHEMES[0].id
-  }
-}
-
-const storedProjection = (): Projection => {
-  try {
-    return localStorage.getItem(PROJECTION_KEY) === 'perspective' ? 'perspective' : 'orthographic'
-  } catch {
-    return 'orthographic'
   }
 }
 
@@ -517,6 +529,8 @@ function freshScanState() {
     discarded: null,
     dimensions: [],
     dimDraft: null,
+    dimLimitOpen: false,
+    quickSelectIds: [],
     alignDraft: null,
     scaleDraft: null,
     // Sections are cuts through this scan and go with it.
@@ -622,6 +636,7 @@ export const useStore = create<AppState>()((set, get) => ({
   nextDimensionId: 1,
   settings: { method: 'gaussian', sigma: 3 },
   selectMode: 'auto',
+  continuousCreate: false,
   showLabels: true,
   peek: null,
   showBackfaces: true,
@@ -630,7 +645,7 @@ export const useStore = create<AppState>()((set, get) => ({
   scanColors: false,
   showScanColors: true,
   navScheme: storedNavScheme(),
-  projection: storedProjection(),
+  projection: 'orthographic',
   viewTheme: storedViewTheme(),
   stepStyle: storedStepStyle(),
   cloudFormat: storedCloudFormat(),
@@ -1120,11 +1135,12 @@ export const useStore = create<AppState>()((set, get) => ({
     // point picked for a dimension slot is the exception: a one-off, and
     // the box goes back to the dimension.
     const forSlot = get().dimDraft?.pickSlot != null && d.kind === 'point'
+    const keepTool = !forSlot && get().continuousCreate
     set((s) => ({
       nextId: id + 1,
       nextNumber: num + 1,
       nextOfKind: { ...s.nextOfKind, [d.kind]: ofKind + 1 },
-      draft: forSlot ? null : freshDraft(d.kind, d.method, d.settings),
+      draft: keepTool ? freshDraft(d.kind, d.method, d.settings) : null,
       elements: rebuilt(
         [
           ...s.elements,
@@ -1647,6 +1663,8 @@ export const useStore = create<AppState>()((set, get) => ({
         anchor: 'center',
         pickSlot: null,
       },
+      dimLimitOpen: false,
+    quickSelectIds: [],
       draft: null,
       discarded: keptOf(s.draft),
       alignDraft: null,
@@ -1669,6 +1687,7 @@ export const useStore = create<AppState>()((set, get) => ({
           limit: d.limit,
           basic: d.basic,
         },
+        dimLimitOpen: Boolean(d.limit),
         draft: null,
         discarded: keptOf(s.draft),
         alignDraft: null,
@@ -1748,11 +1767,99 @@ export const useStore = create<AppState>()((set, get) => ({
       }
     }),
 
+  setDimLimitOpen: (open) => set({ dimLimitOpen: open }),
+
+  smartSelectDimensionElement: (id) => {
+    const before = get()
+    const dd = before.dimDraft
+    if (!dd) return
+    const family = dimensionTypeInfo(dd.type).family
+    if (family !== 'dimension' || dd.editId !== undefined || dd.refs.includes(id)) {
+      before.selectDimensionElement(id)
+      return
+    }
+    const prevFilled = dd.refs.filter((r) => r !== null).length
+    before.selectDimensionElement(id)
+    const after = get()
+    const nd = after.dimDraft
+    if (
+      !nd ||
+      nd.editId !== undefined ||
+      after.dimLimitOpen ||
+      nd.limit !== undefined ||
+      prevFilled < 1 ||
+      nd.refs.length < 2 ||
+      nd.refs.some((r) => r === null)
+    ) {
+      return
+    }
+    const pool = dimensionRefsOf(after.elements, after.sections)
+    const fits = nd.refs
+      .map((r) => pool.find((e) => e.id === r)?.fit)
+      .filter((f): f is NonNullable<typeof f> => f !== undefined)
+    if (fits.length === nd.refs.length) {
+      const val = evaluateDimension(nd.type, fits, { anchor: nd.anchor })
+      if (!val.invalid) {
+        after.commitDimension()
+      }
+    }
+  },
+
+  quickCommitDiameter: (id) => {
+    const diamType =
+      DIMENSION_TYPES.find((t) => t.group === 'size' && t.slots.length === 1 && t.id.includes('diam')) ??
+      DIMENSION_TYPES.find((t) => t.group === 'size' && t.slots.length === 1)
+    if (!diamType) return
+    set((s) => ({
+      dimDraft: {
+        type: diamType.id,
+        refs: [id],
+        anchor: 'center',
+        pickSlot: null,
+        limit: s.dimDraft?.limit,
+      },
+    }))
+    get().commitDimension()
+  },
+
+  quickCommitDimension: (type, refs) => {
+    set({
+      dimDraft: {
+        type,
+        refs,
+        anchor: 'center',
+        pickSlot: null,
+      },
+      quickSelectIds: [],
+    })
+    get().commitDimension()
+    set({ dimDraft: null, dimLimitOpen: false, quickSelectIds: [] })
+  },
+
+  toggleQuickSelect: (id, additive) =>
+    set((s) => {
+      if (!additive) {
+        return { quickSelectIds: [id] }
+      }
+      if (s.quickSelectIds.includes(id)) {
+        return { quickSelectIds: s.quickSelectIds.filter((x) => x !== id) }
+      }
+      return { quickSelectIds: [...s.quickSelectIds, id].slice(-2) }
+    }),
+
+  clearQuickSelect: () =>
+    set((s) => (s.quickSelectIds.length === 0 ? {} : { quickSelectIds: [] })),
+
   setDimensionAnchor: (anchor) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, anchor } } : {})),
 
   setDimensionLimit: (limit) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, limit } } : {})),
+
+  setDimensionItemLimit: (id, limit) =>
+    set((s) => ({
+      dimensions: s.dimensions.map((d) => (d.id === id ? { ...d, limit } : d)),
+    })),
 
   setDimensionBasic: (basic) =>
     set((s) => (s.dimDraft ? { dimDraft: { ...s.dimDraft, basic } } : {})),
@@ -1769,7 +1876,7 @@ export const useStore = create<AppState>()((set, get) => ({
         : {},
     ),
 
-  cancelDimension: () => set({ dimDraft: null }),
+  cancelDimension: () => set({ dimDraft: null, dimLimitOpen: false }),
 
   commitDimension: () =>
     set((s) => {
@@ -1804,6 +1911,8 @@ export const useStore = create<AppState>()((set, get) => ({
           ),
           nextOfDimGroup: regroup ? { ...s.nextOfDimGroup, [key]: n + 1 } : s.nextOfDimGroup,
           dimDraft: null,
+          dimLimitOpen: false,
+    quickSelectIds: [],
         }
       }
       return {
@@ -1826,6 +1935,8 @@ export const useStore = create<AppState>()((set, get) => ({
         // empty — the way the sketch's Dimension tool stays in hand — until
         // Cancel or Escape closes it.
         dimDraft: { type: dd.type, refs: info.slots.map(() => null), anchor: 'center', pickSlot: null },
+        dimLimitOpen: false,
+    quickSelectIds: [],
       }
     }),
 
@@ -1862,6 +1973,7 @@ export const useStore = create<AppState>()((set, get) => ({
       return { draft: { ...s.draft, settings } }
     }),
   setSelectMode: (selectMode) => set({ selectMode }),
+  setContinuousCreate: (continuousCreate) => set({ continuousCreate }),
   setShowLabels: (showLabels) => set({ showLabels }),
   setPeek: (peek) => set((s) => (s.peek?.kind === peek?.kind && s.peek?.id === peek?.id ? {} : { peek })),
   setScanHidden: (scanHidden) => set({ scanHidden }),

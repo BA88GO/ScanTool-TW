@@ -59,7 +59,7 @@ const DARK: SketchPalette = {
   construction: '#9aa5b1',
   selected: '#ffb020',
   hover: '#ffe27a',
-  datum: '#e8a33d',
+  datum: '#6b5431',
   region: '#3cb371',
   dot: '#ffffff',
   dimension: 0xe8edf2,
@@ -78,7 +78,7 @@ const LIGHT: SketchPalette = {
   construction: '#5d6875',
   selected: '#e07a00',
   hover: '#ff9d14',
-  datum: '#a8660a',
+  datum: '#d4c1a5',
   region: '#1f8a4c',
   dot: '#14181d',
   dimension: 0x14181d,
@@ -93,7 +93,7 @@ export function sketchPalette(dark: boolean): SketchPalette {
 /** Line weights of the sketch in pixels at the default Settings → Lines
  *  width: lighter than a measured element's, as a drawing is read for its
  *  shape and not found over an image. */
-export const SKETCH_LINE = { piece: 2.5, selected: 3.5, hover: 5, construction: 1.5, datum: 1.2 }
+export const SKETCH_LINE = { piece: 2.5, selected: 3.5, hover: 5, construction: 1.5, datum: 0.85 }
 
 /** The dots on the ends of the pieces, pixels across: enough to say where
  *  one piece stops and the next begins, no more — and the end the Dimension

@@ -72,6 +72,9 @@ export class OrthoNavigator {
   /** A flat document has no third dimension to turn into: every orbit binding
    *  pans instead, and a single finger drags the sheet. See setPlanar. */
   private planar = false
+  /** Temporarily pause all canvas navigation gestures (e.g. while dragging the
+   *  split-view comparison divider handle). */
+  private locked = false
   private action: NavAction | null = null
   /** Last seen `buttons` bitmask, so a chord change can be spotted. */
   private mask = 0
@@ -223,6 +226,17 @@ export class OrthoNavigator {
     return this.moving
   }
 
+  /** Pause or resume all 3D viewport navigation gestures without altering the
+   *  active control scheme or paint mode. */
+  setLocked(locked: boolean): void {
+    if (this.locked === locked) return
+    this.locked = locked
+    if (locked) {
+      this.touches.clear()
+      this.cancelGesture()
+    }
+  }
+
   /** Flatten the navigation for a 2D document: whatever chord a scheme gives
    *  to orbiting drags the sheet instead, so no scheme can turn the image
    *  edge-on, and the buttons still mean what the user's scheme says. */
@@ -366,6 +380,7 @@ export class OrthoNavigator {
   // ---------- chord resolution ----------
 
   private onDown = (e: PointerEvent): void => {
+    if (this.locked) return
     if (e.pointerType === 'touch') return this.touchDown(e)
     this.syncButtons(e)
   }
@@ -449,6 +464,7 @@ export class OrthoNavigator {
   }
 
   private onMove = (e: PointerEvent): void => {
+    if (this.locked) return
     if (e.pointerType === 'touch') return this.touchMove(e)
     // Chorded button changes (a second button pressed or released mid-drag)
     // arrive as pointermove — catch them by the mask changing under a gesture.
@@ -723,6 +739,7 @@ export class OrthoNavigator {
   }
 
   private onWheel = (e: WheelEvent): void => {
+    if (this.locked) return
     e.preventDefault()
     // Emulated by the 3Dconnexion driver while the puck is pushed — see
     // spaceMouseBusy.

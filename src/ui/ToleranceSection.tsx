@@ -5,7 +5,7 @@
 // the store, so a viewport click fills its slots and only one editor is
 // ever open across the two groups.
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   dimensionTypeInfo,
   evaluateDimension,
@@ -26,6 +26,8 @@ import { NameField, providersFor, RefSelect } from './RefSelect'
 import { DimensionRow, VerdictNote, WarningNote } from './DimensionRow'
 import { LimitFields, OptionalNumber } from './LimitFields'
 import { ShowAllButton } from './ShowAllButton'
+import { formatDimensionNoteZh, localizeMeasureName, localizeToleranceHint } from './measureZhTw'
+import { useT } from '../i18n'
 
 const GROUPS: { id: DimensionGroup; label: string }[] = [
   { id: 'form', label: 'Form' },
@@ -39,6 +41,7 @@ export function ToleranceSection({
   /** True while any editor is open — element, dimension or alignment. */
   editorOpen: boolean
 }) {
+  const { t } = useT()
   const elements = useStore((s) => s.elements)
   const dimensions = useStore((s) => s.dimensions)
   const dimDraft = useStore((s) => s.dimDraft)
@@ -75,6 +78,8 @@ export function ToleranceSection({
 
   const info = dimDraft ? dimensionTypeInfo(dimDraft.type) : null
   const ownDraft = dimDraft !== null && info?.family === 'tolerance'
+  const [collapsed, setCollapsed] = useState(true)
+  const isOpen = !collapsed || ownDraft
 
   // Live preview of the tolerance being built.
   let preview: DimensionValue | null = null
@@ -96,8 +101,19 @@ export function ToleranceSection({
 
   return (
     <div className="group">
-      <div className="sec-head">
-        GD&amp;T
+      <div className={isOpen ? 'sec-head sec-head-collapsible open' : 'sec-head sec-head-collapsible'}>
+        <button
+          type="button"
+          className={isOpen ? 'sec-head-toggle open' : 'sec-head-toggle'}
+          data-test="gdt-toggle"
+          aria-expanded={isOpen}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <span>{t('coord.tol.header')}</span>
+          <span className="sec-head-caret" aria-hidden="true">
+            {isOpen ? t('coord.common.collapse') : t('coord.common.expand')}
+          </span>
+        </button>
         <InfoDot title="Geometric tolerances">
           <p>
             What a drawing&apos;s feature control frames ask for: how flat, round, cylindrical or
@@ -118,7 +134,9 @@ export function ToleranceSection({
         {own.length > 0 && <b>{own.length}</b>}
       </div>
 
-      {!ownDraft ? (
+      {isOpen && (
+        <>
+          {!ownDraft ? (
         <button
           className="block"
           data-test="new-tolerance"
@@ -162,7 +180,7 @@ export function ToleranceSection({
                 ))}
               </select>
             </label>
-            <p className="hint">{info.hint}</p>
+            <p className="hint">{localizeToleranceHint(dimDraft.type, info.hint)}</p>
             {info.slots.map((slot, i) => (
               <RefSelect
                 key={i}
@@ -207,11 +225,20 @@ export function ToleranceSection({
             {preview && (
               <div className="dro">
                 <div className="dro-label">
-                  <span>{preview.label}</span>
+                  <span>{localizeMeasureName(preview.label)}</span>
                 </div>
                 <ValueWindow value={preview} testId="tol-preview" over={verdict ? !verdict.pass : false} />
-                {verdict && <VerdictNote verdict={verdict} />}
-                {preview.detail && !preview.invalid && <div className="dro-note">{preview.detail}</div>}
+                {verdict && (
+                  <VerdictNote
+                    verdict={verdict}
+                    limit={dimDraft.limit}
+                    dimUnit={info.unit}
+                    displayUnits={units}
+                  />
+                )}
+                {preview.detail && !preview.invalid && (
+                  <div className="dro-note">{formatDimensionNoteZh(preview.detail)}</div>
+                )}
                 {(preview.warning ?? preview.invalid) && (
                   <WarningNote text={(preview.warning ?? preview.invalid)!} />
                 )}
@@ -261,6 +288,8 @@ export function ToleranceSection({
           onDelete={() => removeDimension(dim.id)}
         />
       ))}
+        </>
+      )}
     </div>
   )
 }
