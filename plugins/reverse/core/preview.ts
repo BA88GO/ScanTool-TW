@@ -308,13 +308,46 @@ export function dragLength(start: number, delta: number): number {
 
 /** The grip of a fillet or a chamfer: an arrow at the middle of its first
  *  edge, pointing into the body along the bisector of the two faces'
- *  outward normals — pull it in and the round grows. Null with no edge or
- *  no faces to bisect. */
-export function edgeGrip(edge: { mid: Vec3; faces: { dir: Vec3 }[] }): FeatureGrip | null {
-  if (edge.faces.length < 2) return null
-  const bisector = normalize([edge.faces[0].dir[0] + edge.faces[1].dir[0], edge.faces[0].dir[1] + edge.faces[1].dir[1], edge.faces[0].dir[2] + edge.faces[1].dir[2]])
-  if (!bisector) return null
-  return arrowGrip('radius', edge.mid, [-bisector[0], -bisector[1], -bisector[2]])
+ *  outward normals — pull it in and the round grows. For a circular edge
+ *  meeting a plane and a cylinder/cone/torus (whose fingerprint `dir` is its
+ *  canonical axis rather than a surface normal, so on a bottom face the two
+ *  vectors are antiparallel and sum to zero), fall back to the planar face's
+ *  inward normal or a non-zero perpendicular so the handle never disappears. */
+export function edgeGrip(edge: { mid: Vec3; dir?: Vec3; faces: { kind?: string; dir: Vec3 }[] }): FeatureGrip | null {
+  let inward: Vec3 | null = null
+  if (edge.faces.length >= 2) {
+    const f0 = edge.faces[0]
+    const f1 = edge.faces[1]
+    const f0IsAxis = f0.kind === 'cylinder' || f0.kind === 'cone' || f0.kind === 'torus'
+    const f1IsAxis = f1.kind === 'cylinder' || f1.kind === 'cone' || f1.kind === 'torus'
+    if (f0IsAxis !== f1IsAxis) {
+      // One face has a true outward normal (e.g. plane) and the other stores a canonical axis.
+      const normalFace = f0IsAxis ? f1 : f0
+      const n = normalize(normalFace.dir)
+      if (n) inward = [-n[0], -n[1], -n[2]]
+    }
+    if (!inward) {
+      const bisector = normalize([f0.dir[0] + f1.dir[0], f0.dir[1] + f1.dir[1], f0.dir[2] + f1.dir[2]])
+      if (bisector) inward = [-bisector[0], -bisector[1], -bisector[2]]
+    }
+    if (!inward) {
+      const n0 = normalize(f0.dir)
+      if (n0) inward = [-n0[0], -n0[1], -n0[2]]
+    }
+  } else if (edge.faces.length === 1) {
+    const n0 = normalize(edge.faces[0].dir)
+    if (n0) inward = [-n0[0], -n0[1], -n0[2]]
+  }
+  if (!inward) {
+    const axis = edge.dir ? normalize(edge.dir) : null
+    if (axis) {
+      const ref: Vec3 = Math.abs(axis[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]
+      inward = normalize(cross(axis, ref)) ?? [0, 0, 1]
+    } else {
+      inward = [0, 0, 1]
+    }
+  }
+  return arrowGrip('radius', edge.mid, inward)
 }
 
 /** The grip of a shell: an arrow on the first opened face, into the body

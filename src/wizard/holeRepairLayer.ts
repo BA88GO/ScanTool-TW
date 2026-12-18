@@ -36,6 +36,7 @@ import {
   useWizardHoleRepair,
   type CropExecutionOutput,
   type DecimateExecutionOutput,
+  type FlipNormalsExecutionOutput,
   type HoleBrushTool,
   type HoleLoopSummary,
   type HoleRepairController,
@@ -598,6 +599,37 @@ export class HoleRepairLayer implements SceneLayer, HoleRepairController {
       triangleCount: result.triangleCount,
       totalArea: result.totalArea,
       cellSize: result.cellSize,
+    }
+  }
+
+  flipNormals(stem: string, origFileName: string): FlipNormalsExecutionOutput {
+    const scanMesh = this.scene.scanMesh()
+    if (!scanMesh) {
+      throw new Error(t('wiz.err.noScanLoaded'))
+    }
+    this.host.partGroup.updateMatrixWorld(true)
+    this.scratchMat.copy(this.host.partGroup.matrixWorld)
+
+    const snapshot = this.buildCurrentSnapshot(scanMesh, this.scratchMat.elements, origFileName)
+    const world = transformMeshToWorld(
+      { positions: scanMesh.positions, indices: scanMesh.indices },
+      this.scratchMat.elements,
+    )
+    const flippedIndices = new Uint32Array(world.indices.length)
+    for (let i = 0; i + 2 < world.indices.length; i += 3) {
+      flippedIndices[i] = world.indices[i]
+      flippedIndices[i + 1] = world.indices[i + 2]
+      flippedIndices[i + 2] = world.indices[i + 1]
+    }
+    const stlBytes = buildBinaryStl(world.positions, flippedIndices)
+    const outName = `${stem}_flipped.stl`
+    const file = new File([stlBytes.slice().buffer], outName, { type: 'application/octet-stream' })
+
+    return {
+      file,
+      stlBytes,
+      snapshot,
+      triangleCount: Math.floor(flippedIndices.length / 3),
     }
   }
 

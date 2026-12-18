@@ -71,6 +71,16 @@ export interface DecimateExecutionOutput {
   cellSize: number
 }
 
+export interface FlipNormalsExecutionOutput {
+  /** 供原生載入流程替換 3D 場景之記憶體內 Binary STL File */
+  file: File
+  /** 翻轉後 Binary STL 位元組資料 */
+  stlBytes: Uint8Array
+  /** 執行翻轉法線當下的原始模型快照（供「還原修補前模型」使用） */
+  snapshot: MeshStlSnapshot
+  triangleCount: number
+}
+
 export interface HoleRepairController {
   /** 取得目前載入模型的實際總表面積（mm^2，供步驟 1 即時估算網格精度） */
   getSurfaceAreaMm2(): number
@@ -110,6 +120,8 @@ export interface HoleRepairController {
   clearPolygonCrop(): void
   /** 多邊形裁切：執行裁切（可選自動清孤島與自動封口）並回傳 Binary STL 與快照 */
   executePolygonCrop(autoCap: boolean, stem: string, origFileName: string): CropExecutionOutput
+  /** 一鍵翻轉全部三角面繞序與法線，回傳記憶體內 Binary STL 與翻轉前快照 */
+  flipNormals(stem: string, origFileName: string): FlipNormalsExecutionOutput
 }
 
 let activeController: HoleRepairController | null = null

@@ -312,15 +312,42 @@ export function useReversePlugin(host: PluginHost): PluginRuntime {
   useEffect(() => {
     const scene = sceneRef.current
     if (!scene) return
+    let lastSketchClick: { sketchId: number; time: number; x: number; y: number } | null = null
+    const isSketchDoubleClick = (sketchId: number, x: number, y: number): boolean => {
+      const now = performance.now()
+      const hit =
+        lastSketchClick !== null &&
+        lastSketchClick.sketchId === sketchId &&
+        now - lastSketchClick.time <= 360 &&
+        Math.hypot(x - lastSketchClick.x, y - lastSketchClick.y) <= 8
+      lastSketchClick = hit ? null : { sketchId, time: now, x, y }
+      return hit
+    }
     reSceneOf(scene).onSketchRegionPick = (hit, x, y) => {
       const re = useReverse.getState()
-      if (reEditorOpen(re)) re.toggleDraftRegion(hit.sketchId, hit.key)
-      else re.setSelection({ kind: 'region', sketchId: hit.sketchId, key: hit.key, at: { x, y } })
+      if (reEditorOpen(re)) {
+        lastSketchClick = null
+        re.toggleDraftRegion(hit.sketchId, hit.key)
+      } else if (isSketchDoubleClick(hit.sketchId, x, y)) {
+        re.setSelection(null)
+        re.editSketch(hit.sketchId)
+      } else {
+        re.setSelection({ kind: 'region', sketchId: hit.sketchId, key: hit.key, at: { x, y } })
+      }
     }
     reSceneOf(scene).onSketchLinePick = (hit, x, y) => {
       const re = useReverse.getState()
-      if (re.revolveDraft) re.setRevolve({ sketchId: hit.sketchId, axis: { kind: 'sketchLine', entity: hit.entity } })
-      else if (!reEditorOpen(re)) re.setSelection({ kind: 'sketchLine', sketchId: hit.sketchId, entity: hit.entity, at: { x, y } })
+      if (re.revolveDraft) {
+        lastSketchClick = null
+        re.setRevolve({ sketchId: hit.sketchId, axis: { kind: 'sketchLine', entity: hit.entity } })
+      } else if (!reEditorOpen(re)) {
+        if (isSketchDoubleClick(hit.sketchId, x, y)) {
+          re.setSelection(null)
+          re.editSketch(hit.sketchId)
+        } else {
+          re.setSelection({ kind: 'sketchLine', sketchId: hit.sketchId, entity: hit.entity, at: { x, y } })
+        }
+      }
     }
     reSceneOf(scene).onBodyFacePick = (hit, x, y, additive) => {
       const re = useReverse.getState()

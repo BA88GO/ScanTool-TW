@@ -1158,6 +1158,26 @@ export function NoviceWizard({
     })
   }
 
+  /** 步驟 1：一鍵翻轉全部三角面法線（呼叫原版網格工具 mesh.flip_normals + mesh.use_edited，不重置相機視角） */
+  const handleFlipNormals = async () => {
+    if (!hasScan || busy) return
+    setNote(null)
+    setRunning('repair')
+    try {
+      closeOpenEditors()
+      await runCommand('mesh.flip_normals', {})
+      await runCommand('mesh.use_edited', {})
+      const msg = t('coord.wiz.msgFlippedNormals')
+      useStore.getState().setStatus(msg)
+      setNote({ step: 1, kind: 'ok', text: msg })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setNote({ step: 1, kind: 'err', text: msg })
+    } finally {
+      setRunning(null)
+    }
+  }
+
   /** 步驟 2：一鍵自動擺正零件（呼叫現有 align.auto） */
   const handleAutoAlign = async () => {
     if (!hasScan || busy) return
@@ -2768,6 +2788,16 @@ export function NoviceWizard({
                         onClick={handleExportRepairedStl}
                       >
                         {t('coord.wiz.ui_132')}
+                      </button>
+                      <button
+                        type="button"
+                        className="wizard-mini-btn"
+                        data-test="wizard-repair-flip-normals"
+                        disabled={busy}
+                        title={t('coord.wiz.flipNormalsTitle')}
+                        onClick={() => void handleFlipNormals()}
+                      >
+                        {t('coord.wiz.flipNormals')}
                       </button>
                     </div>
                   </div>

@@ -38,7 +38,7 @@ export function sketchStartedText(): string {
 }
 
 /** The picture a chip carries — the feature key's own. */
-const CHIP_ICON: Record<string, KeyIconName> = { note: 'note', 'move-body': 'moveBody', edit: 'edit', 'extrude-face': 'extrude', 'move-face': 'moveFace', 'delete-face': 'deleteFace', snap: 'moveFace', draft: 'draft', extrude: 'extrude', revolve: 'revolve', 'revolve-about': 'revolve', hole: 'hole', extract: 'extract', 'sketch-here': 'sketch', 'sketch-on': 'sketch', shell: 'shell', mirror: 'mirror', fillet: 'fillet', chamfer: 'chamfer', 'hide-plane': 'eyeOff', clearance: 'dimDistance' }
+const CHIP_ICON: Record<string, KeyIconName> = { note: 'note', 'move-body': 'moveBody', edit: 'edit', 'edit-sketch': 'edit', 'extrude-face': 'extrude', 'move-face': 'moveFace', 'delete-face': 'deleteFace', snap: 'moveFace', draft: 'draft', extrude: 'extrude', revolve: 'revolve', 'revolve-about': 'revolve', hole: 'hole', extract: 'extract', 'sketch-here': 'sketch', 'sketch-on': 'sketch', shell: 'shell', mirror: 'mirror', fillet: 'fillet', chamfer: 'chamfer', 'hide-plane': 'eyeOff', clearance: 'dimDistance' }
 
 /** The chip that moves the bodies picked — or copies them, the box's
  *  tick — by the gizmo or by numbers. */
@@ -68,6 +68,7 @@ function chipsFor(sel: ReSelection, t: (key: string, params?: I18nParams) => str
       return [
         { key: 'extrude', label: t('rev.chips.extrude'), title: t('rev.chips.extrudeRegionTitle'), run: () => re().startExtrude(sel.sketchId, [sel.key]) },
         { key: 'revolve', label: t('rev.chips.revolve'), title: t('rev.chips.revolveRegionTitle'), run: () => re().startRevolve(sel.sketchId, [sel.key]) },
+        { key: 'edit-sketch', label: t('rev.chips.editSketch'), title: t('rev.chips.editSketchTitle'), run: () => re().editSketch(sel.sketchId) },
       ]
     case 'element': {
       const fit = useStore.getState().elements.find((e) => e.id === sel.id)?.fit
@@ -113,7 +114,10 @@ function chipsFor(sel: ReSelection, t: (key: string, params?: I18nParams) => str
       ]
     }
     case 'sketchLine':
-      return [{ key: 'revolve-about', label: t('rev.chips.revolveAboutLine'), title: t('rev.chips.revolveAboutLineTitle'), run: () => re().startRevolve(sel.sketchId, null, { kind: 'sketchLine', entity: sel.entity }) }]
+      return [
+        { key: 'revolve-about', label: t('rev.chips.revolveAboutLine'), title: t('rev.chips.revolveAboutLineTitle'), run: () => re().startRevolve(sel.sketchId, null, { kind: 'sketchLine', entity: sel.entity }) },
+        { key: 'edit-sketch', label: t('rev.chips.editSketch'), title: t('rev.chips.editSketchTitle'), run: () => re().editSketch(sel.sketchId) },
+      ]
     case 'bodyFace': {
       const frame = frameOnFace(sel.face.fingerprint)
       const chips: { key: string; label: string; title: string; run: () => void }[] = []

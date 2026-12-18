@@ -65,6 +65,9 @@ const SCREEN_SCALE_PX = 16
 const HOVER_SCALE = 1.24
 const TIP_LOCAL_Y = 1.24
 const FIELD_GAP_PX = 8
+// Minimum 3 mm total arrow length (2 * TIP_LOCAL_Y local units) so handles
+// never collapse to 0 or NaN when no scan mesh is loaded.
+const MIN_GRIP_SCALE = 3 / (2 * TIP_LOCAL_Y)
 
 interface FloatingField {
   side: FeatureGripSide
@@ -249,23 +252,45 @@ export class BidirectionalGrips {
     this.updateScales()
   }
 
+  private computeWorldPerPx(cam: THREE.Camera, worldPos: THREE.Vector3): number {
+    const h = this.viewportH > 1 ? this.viewportH : Math.max(1, typeof window !== 'undefined' ? window.innerHeight || 720 : 720)
+    let worldPerPx = Number.NaN
+    if (cam instanceof THREE.OrthographicCamera) {
+      if (Number.isFinite(cam.zoom) && cam.zoom > 1e-6) {
+        worldPerPx = Math.abs(cam.top - cam.bottom) / cam.zoom / h
+      }
+    } else if (cam instanceof THREE.PerspectiveCamera) {
+      const dist = cam.position.distanceTo(worldPos)
+      if (Number.isFinite(dist) && dist > 1e-6 && Number.isFinite(cam.fov) && cam.fov > 0) {
+        worldPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / h
+      }
+    }
+    if (Number.isFinite(worldPerPx) && worldPerPx > 0) return worldPerPx
+    // Fallback when no scan mesh is loaded or camera metrics are not yet settled:
+    // derive a finite scale from the CAD partGroup bounding box.
+    const box = new THREE.Box3()
+    for (const child of this.host.partGroup.children) {
+      if (child === this.root || child === this.fieldGroup || !child.visible) continue
+      box.expandByObject(child)
+    }
+    if (!box.isEmpty()) {
+      const diag = box.getSize(new THREE.Vector3()).length()
+      if (Number.isFinite(diag) && diag > 1e-3) return diag / h
+    }
+    return 0.25
+  }
+
   private updateScales(): void {
     if (this.items.length === 0) return
     const cam = this.host.camera()
-    const h = Math.max(1, this.viewportH)
     const worldPos = new THREE.Vector3()
     for (let i = 0; i < this.items.length; i++) {
       const item = this.items[i]
       item.group.getWorldPosition(worldPos)
-      let worldPerPx = 0.25
-      if (cam instanceof THREE.OrthographicCamera) {
-        worldPerPx = (cam.top - cam.bottom) / cam.zoom / h
-      } else if (cam instanceof THREE.PerspectiveCamera) {
-        const dist = Math.max(1e-3, cam.position.distanceTo(worldPos))
-        worldPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / h
-      }
+      const worldPerPx = this.computeWorldPerPx(cam, worldPos)
       const lit = this.active ? this.active.side === item.side : this.hoveredIndex === i
-      const scale = Math.max(1e-4, worldPerPx * SCREEN_SCALE_PX * (lit ? HOVER_SCALE : 1))
+      const rawScale = worldPerPx * SCREEN_SCALE_PX * (lit ? HOVER_SCALE : 1)
+      const scale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(MIN_GRIP_SCALE, rawScale) : MIN_GRIP_SCALE
       item.group.scale.setScalar(scale)
     }
     this.placeField()
@@ -375,17 +400,11 @@ export class BidirectionalGrips {
     }
     f.label.visible = true
     const cam = this.host.camera()
-    const h = Math.max(1, this.viewportH)
     const worldPos = new THREE.Vector3()
     item.group.getWorldPosition(worldPos)
-    let worldPerPx = 0.25
-    if (cam instanceof THREE.OrthographicCamera) {
-      worldPerPx = (cam.top - cam.bottom) / cam.zoom / h
-    } else if (cam instanceof THREE.PerspectiveCamera) {
-      const dist = Math.max(1e-3, cam.position.distanceTo(worldPos))
-      worldPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / h
-    }
-    const offset = item.group.scale.y * TIP_LOCAL_Y + FIELD_GAP_PX * worldPerPx
+    const worldPerPx = this.computeWorldPerPx(cam, worldPos)
+    const rawOffset = item.group.scale.y * TIP_LOCAL_Y + FIELD_GAP_PX * worldPerPx
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : MIN_GRIP_SCALE * TIP_LOCAL_Y
     f.label.position.copy(item.position).addScaledVector(item.dir, offset)
     this.host.partGroup.updateWorldMatrix(true, false)
     const onScreen = item.dir
@@ -393,7 +412,7 @@ export class BidirectionalGrips {
       .transformDirection(this.host.partGroup.matrixWorld)
       .applyQuaternion(cam.quaternion.clone().invert())
     const m = Math.max(Math.abs(onScreen.x), Math.abs(onScreen.y))
-    const [x, y] = m < 0.2 ? [1, 0] : [onScreen.x / m, onScreen.y / m]
+    const [x, y] = !Number.isFinite(m) || m < 0.2 ? [1, 0] : [onScreen.x / m, onScreen.y / m]
     f.label.center.set(0.5 - x / 2, 0.5 + y / 2)
   }
 
